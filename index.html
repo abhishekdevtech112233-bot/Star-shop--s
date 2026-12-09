@@ -2113,6 +2113,7 @@ async function toggleReelLike(reelId, userId) {
         });
       });
 
+      renderAutoCategoryChips(liveSupabaseStores);
       appendUniqueReelBatch(dedicatedReelPostAppendCache, dynamicPostsList, post => `${post?.id || ''}|${post?.post_image || post?.media_id || ''}`);
 
       dynamicPostsList = dynamicPostsList.map((post, order) => ({ ...post, _feedOrder: order }));
@@ -2887,6 +2888,53 @@ async function toggleReelLike(reelId, userId) {
     });
   }
 
+  function formatSingleClockTime(rawTime) {
+    const val = String(rawTime || '').trim();
+    if (!val) return '';
+
+    if (/am|pm/i.test(val)) return val.toUpperCase();
+
+    const parts = val.split(':');
+    if (parts.length < 2) return val;
+
+    const hours24 = parseInt(parts[0], 10);
+    const minutes = String(parseInt(parts[1], 10) || 0).padStart(2, '0');
+    if (isNaN(hours24)) return val;
+
+    const period = hours24 >= 12 ? 'PM' : 'AM';
+    const hours12 = hours24 % 12 || 12;
+    return `${String(hours12).padStart(2, '0')}:${minutes} ${period}`;
+  }
+
+  function renderMerchantTimingInModal(merchant) {
+    const openFormatted = formatSingleClockTime(merchant?.open_time);
+    const closeFormatted = formatSingleClockTime(merchant?.close_time);
+    const timingText = [openFormatted, closeFormatted].filter(Boolean).join(' – ');
+
+    const modalCard = document.querySelector('#merchantPublicProfileModal .shop-profile-card');
+    if (!modalCard) return;
+
+    let timingRow = document.getElementById('pubProfileTimingRow');
+    if (!timingText) {
+      if (timingRow) timingRow.remove();
+      return;
+    }
+
+    if (!timingRow) {
+      timingRow = document.createElement('div');
+      timingRow.id = 'pubProfileTimingRow';
+      timingRow.style.marginTop = '6px';
+
+      const phoneEl = document.getElementById('pubProfilePhone');
+      const anchor = phoneEl ? phoneEl.closest('div') : modalCard.querySelector('.light-box-text-fix');
+      if (anchor && anchor.parentNode) {
+        anchor.insertAdjacentElement('afterend', timingRow);
+      }
+    }
+
+    timingRow.innerHTML = `<b>🕒 समय (Timing):</b> <span id="pubProfileTiming">${timingText}</span>`;
+  }
+
   async function openMerchantPublicProfileById(merchantId) {
     let store = findMerchantById(merchantId);
     if (!store) {
@@ -2916,6 +2964,7 @@ async function toggleReelLike(reelId, userId) {
     document.getElementById('pubProfileImg').src = mainThumbnailUrl;
     document.getElementById('pubProfileAddress').innerText = storeAddress;
     document.getElementById('pubProfilePhone').innerText = storePhone;
+    renderMerchantTimingInModal(store);
     document.getElementById('pubProfileCaption').innerText = `ऑफर: ${safeOffer}\nविवरण: ${safeDesc}`;
 
     const wrapperContainer = document.getElementById('merchantGalleryAreaWrapper');
@@ -4037,6 +4086,35 @@ async function toggleReelLike(reelId, userId) {
     renderHomeStoreResults();
   }
 
+  function renderAutoCategoryChips(stores) {
+    const bar = document.getElementById('appCategoriesBar');
+    if (!bar) return;
+
+    const categories = [...new Set(
+      (stores || [])
+        .map(s => String(s?.category || '').trim().toUpperCase())
+        .filter(Boolean)
+    )];
+
+    const highChip = bar.querySelector('#chipHighDiscount');
+
+    const baseChips = `
+      <div class="category-chip ${activeStoreCategory === 'ALL' ? 'active' : ''}" onclick="filterCategory('ALL', this)" id="chipAll">ALL</div>
+      <div class="category-chip chip-open-today ${activeStoreCategory === 'OPENTODAY' ? 'active' : ''}" onclick="filterCategory('OPENTODAY', this)">⚡ OPEN TODAY</div>
+    `;
+
+    const dynamicChips = categories.map(cat => {
+      const safeCat = cat.replace(/'/g, "\\'");
+      const isActive = activeStoreCategory === cat ? 'active' : '';
+      return `<div class="category-chip ${isActive}" onclick="filterCategory('${safeCat}', this)">${cat}</div>`;
+    }).join('');
+
+    bar.innerHTML = baseChips + dynamicChips;
+    if (highChip) {
+      bar.appendChild(highChip);
+    }
+  }
+
   function openShopInfoModal(shopName, category, itemsList, distance, discountText) {
     document.getElementById('modalShopTitle').innerText = shopName;
     document.getElementById('modalShopCategory').innerText = `📂 कैटेगरी: ${category}`;
@@ -4177,20 +4255,24 @@ async function toggleReelLike(reelId, userId) {
     document.getElementById('verifyPinBtn').innerText = "जाँच हो रही है...";
 
     try {
-      const { data, error } = await supabaseClient.rpc('secure_verify_claim', {
-        p_merchant_id: activeCardId,
-        p_pin: pin,
-        p_device_id: deviceUserId,
-        p_store_name: activeShopName,
-        p_claim_title: activeClaimTitle
-      });
+      const merchantId = activeCardId;
+      const userPhone = currentUserPhone;
+      const { error: claimErr } = await supabaseClient
+        .from('merchant_claims')
+        .insert([{
+          merchant_id: merchantId,
+          user_phone: userPhone || null,
+          coins_claimed: 0,
+          claim_status: 'claimed'
+        }]);
+
+      if (claimErr) {
+        throw new Error(claimErr.message);
+      }
 
       closePinModal();
-
-      if (error) { openSuccessModal("सर्वर त्रुटि", error.message); return; }
-
-      if (data && data.success) {
-        let currentCount = data.claim_count;
+      {
+        let currentCount = getDailyClaimCount(activeShopName) + 1;
 
         const handleStepsAndUnlock = (stepsWalked) => {
           userStepsData.currentSteps += stepsWalked;
@@ -4254,12 +4336,10 @@ async function toggleReelLike(reelId, userId) {
           }
         }
         
-      } else {
-        openSuccessModal("विफल ❌", data?.message || "गलत पिन या स्टोर लिमिट पार हो गई!");
       }
-    } catch(e) { 
+    } catch(e) {
       closePinModal();
-      openSuccessModal("त्रुटि", "सर्वर से कनेक्ट नहीं हो सका।"); 
+      openSuccessModal("त्रुटि", e?.message || "सर्वर से कनेक्ट नहीं हो सका।");
     }
   }
 
