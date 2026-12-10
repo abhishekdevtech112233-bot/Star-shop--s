@@ -293,7 +293,7 @@
     #tab-reels.active { display: block; }
     .reels-container { width: 100%; height: calc(100vh - 60px); min-height: 520px; overflow-y: auto; scroll-snap-type: y mandatory; overscroll-behavior-y: contain; background: #050505; scrollbar-width: none; }
     .reels-container::-webkit-scrollbar { display: none; }
-    .reel-item { position: relative; width: 100%; height: 100%; min-height: 520px; scroll-snap-align: start; scroll-snap-stop: always; overflow: hidden; background: #050505; color: #fff; }
+    .reel-item { position: relative; width: 100%; height: 100%; min-height: 520px; scroll-snap-align: start; scroll-snap-stop: always; overflow: hidden; background: #050505; color: #fff; touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
     .reel-item > video, .reel-item > img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; background: #050505; }
     .reel-item::after { content: ""; position: absolute; inset: 0; pointer-events: none; background: linear-gradient(to bottom, rgba(0,0,0,.42), transparent 25%, transparent 55%, rgba(0,0,0,.88)); z-index: 1; }
     .reel-top-controls { position: absolute; top: max(14px, env(safe-area-inset-top)); left: 14px; right: 14px; display: flex; justify-content: space-between; z-index: 5; }
@@ -317,17 +317,22 @@
     .top-icon-btn:active, .action-btn:active { transform: scale(.92) rotate(-2deg); }
     .reel-actions .action-btn { width: 38px; height: 38px; }
     .reel-actions .action-btn .reel-sketch-icon { width: 29px; height: 29px; }
-    .reel-actions-bar { position: absolute; right: 14px; bottom: 48px; display: flex; flex-direction: column; align-items: center; gap: 18px; z-index: 20; }
-    .reel-actions-bar .action-btn { background: transparent; border: 0; border-radius: 0; width: 52px; height: 52px; padding: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; color: #fff; cursor: pointer; backdrop-filter: none; -webkit-backdrop-filter: none; box-shadow: none; transition: transform .25s ease, color .25s ease; }
-    .reel-actions-bar .action-btn:active { transform: scale(.85); }
-    .reel-actions-bar .action-btn .reel-sketch-icon { width: 24px; height: 24px; }
-    /* स्टार को व्हाइट और सॉलिड करने के लिए */
+    .reel-actions-bar { position: absolute; right: 14px; bottom: 52px; display: flex; flex-direction: column; align-items: center; gap: 14px; z-index: 20; }
+    .reel-actions-bar .action-btn { background: transparent; border: 0; border-radius: 0; width: 56px; height: 56px; padding: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; color: #fff; cursor: pointer; touch-action: manipulation; -webkit-tap-highlight-color: transparent; backdrop-filter: none; -webkit-backdrop-filter: none; box-shadow: none; transition: transform .14s cubic-bezier(.2,.75,.25,1), color .14s ease-out; }
+    .reel-actions-bar .action-btn:active { transform: scale(.94); }
+    .reel-actions-bar .action-btn .reel-sketch-icon { width: 28px; height: 28px; filter: drop-shadow(0 2px 5px rgba(0,0,0,.4)); }
+    .reel-actions-bar .star-rating-btn .reel-sketch-icon { width: 30px; height: 30px; }
+    .reel-item .top-icon-btn { width: 40px; height: 40px; border-radius: 50%; background: rgba(0,0,0,.24); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); }
+    .reel-item .top-icon-btn .reel-sketch-icon { width: 24px; height: 24px; }
+    .reel-item .close-btn .reel-sketch-icon, .reel-item .reel-close-btn .reel-sketch-icon, .reel-item [aria-label*="close" i] .reel-sketch-icon { width: 26px; height: 26px; }
+    /* Reels like heart: pink outline when unliked, filled pink when liked. */
     .action-btn.starred svg,
     .action-btn.starred i,
     .action-btn.rated svg,
     .action-btn.rated i {
-      fill: #FFFFFF !important;
-      color: #FFFFFF !important;
+      fill: #EF4444 !important;
+      stroke: #EF4444 !important;
+      color: #EF4444 !important;
     }
     /* रिफ्रेश/रीसायकल आइकन को एक बार घुमाने के लिए */
     @keyframes spin-once {
@@ -335,16 +340,21 @@
       to { transform: rotate(360deg); }
     }
     .is-spinning { animation: spin-once 0.8s ease-in-out; }
-    .reel-actions-bar .star-icon-wrapper { display: inline-block; transition: transform .6s cubic-bezier(.4,0,.2,1); line-height: 1; }
+    .reel-actions-bar .star-icon-wrapper { display: inline-block; transition: transform .14s ease-out; line-height: 1; }
     .reel-actions-bar .star-icon-wrapper.spin { transform: rotate(360deg) scale(1.3); }
-    .reel-actions-bar .label-text { font-size: 8.5px; margin-top: 1px; font-weight: 500; line-height: 1; color: #e2e8f0; }
+    .reel-actions-bar .label-text { font-size: 9.5px; margin-top: 1px; font-weight: 600; line-height: 1; letter-spacing: .05px; color: #fff; text-shadow: 0 1px 4px rgba(0,0,0,.65); white-space: nowrap; }
     .reel-actions-bar .count { font-size: 9.5px; line-height: 1; font-weight: 700; color: #ffd700; }
     .reel-actions-bar .rating-status { display: flex; flex-direction: column; align-items: center; gap: 1px; margin-top: 1px; }
-    .reel-actions-bar .rating-status .count { font-size: 8px; color: #e2e8f0; white-space: nowrap; }
+    .reel-actions-bar .rating-status .count { font-size: 9px; color: #e2e8f0; white-space: nowrap; }
     .reel-actions-bar .rating-status .total-like-count { color: #fff; }
-    .reel-actions-bar .star-rating-btn.rated { background: transparent; border: 0; color: #fff; box-shadow: none; }
-    .reel-actions-bar .star-rating-btn .star-icon-wrapper.rating-flash { animation: reelRatingFlash 1.2s ease-out forwards; }
-    @keyframes reelRatingFlash { 0% { color: #fff; filter: none; transform: scale(1); } 35% { color: #fff; filter: drop-shadow(0 0 10px rgba(255,255,255,.98)); transform: scale(1.18); } 62% { color: #fff; filter: drop-shadow(0 0 6px rgba(255,255,255,.75)); transform: scale(1.08); } 100% { color: #fff; filter: none; transform: scale(1); } }
+    .reel-actions-bar .star-rating-btn { color: #fff; }
+    .reel-actions-bar .star-rating-btn .label-text { color: #fff; }
+    .reel-actions-bar .star-rating-btn.rated { background: transparent; border: 0; color: #EF4444; box-shadow: none; }
+    .reel-double-tap-heart { position: absolute; z-index: 25; width: 92px; height: 92px; display: grid; place-items: center; color: #EF4444; pointer-events: none; transform: translate(-50%, -50%); filter: drop-shadow(0 5px 16px rgba(0,0,0,.35)); animation: reelDoubleTapHeart .68s cubic-bezier(.18,.75,.35,1) forwards; }
+    .reel-double-tap-heart svg { width: 100%; height: 100%; fill: currentColor; stroke: #fff; stroke-width: 1.25; }
+    @keyframes reelDoubleTapHeart { 0% { opacity: 0; transform: translate(-50%, -50%) scale(.25) rotate(-18deg); } 22% { opacity: 1; transform: translate(-50%, -50%) scale(1.12) rotate(8deg); } 42% { opacity: 1; transform: translate(-50%, -50%) scale(1) rotate(0); } 100% { opacity: 0; transform: translate(-50%, -58%) scale(.88); } }
+    .reel-actions-bar .star-rating-btn .star-icon-wrapper.rating-flash { animation: reelRatingFlash .36s ease-out; }
+    @keyframes reelRatingFlash { 0% { color: #EF4444; filter: none; transform: scale(1); } 45% { color: #EF4444; filter: drop-shadow(0 0 7px rgba(239,68,68,.7)); transform: scale(1.12); } 100% { color: #EF4444; filter: none; transform: scale(1); } }
     .reel-actions-bar .lock-save-btn.locked, .reel-actions-bar .lock-save-btn.is-saved { background: transparent; border: 0; color: #ffd700; box-shadow: none; }
     .reel-actions-bar .lock-save-btn.locked .reel-sketch-icon { filter: drop-shadow(0 0 8px #ffd700); }
     .reel-actions-bar .lock-save-btn.locked .reel-sketch-icon { transform: scale(1.2) rotate(-10deg); }
@@ -3859,6 +3869,7 @@ async function toggleReelLike(reelId, userId) {
       lock: '<svg class="reel-sketch-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="10" width="14" height="11" rx="2"></rect><path d="M8 10V7a4 4 0 0 1 8 0v3"></path><circle cx="12" cy="15" r="1"></circle></svg>',
       unlock: '<svg class="reel-sketch-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="10" width="14" height="11" rx="2"></rect><path d="M8 10V7a4 4 0 0 1 7-2"></path><circle cx="12" cy="15" r="1"></circle></svg>',
       star: '<svg class="reel-sketch-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.8 5.8 6.2.9-4.5 4.5 1.1 6.3-5.6-3-5.6 3 1.1-6.3L3 9.7l6.2-.9L12 3z"></path></svg>',
+      heart: '<svg class="reel-sketch-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"></path></svg>',
       share: '<svg class="reel-sketch-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 4L4 11l6 2 2 6 8-15z"></path><path d="M10 13l10-9"></path></svg>',
       pin: '<svg class="reel-sketch-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s7-6.1 7-11.5A7 7 0 0 0 5 9.5C5 14.9 12 21 12 21z"></path><circle cx="12" cy="9.5" r="2.2"></circle></svg>',
       play: '<svg class="reel-sketch-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5l10 7-10 7z"></path></svg>'
@@ -3871,7 +3882,7 @@ async function toggleReelLike(reelId, userId) {
     const media = item.isVideo ? `<video src="${escapeReelsHtml(item.mediaUrl)}" data-merchant-id="${escapeReelsHtml(item.id)}" data-media-id="${escapeReelsHtml(item.reelId)}" data-media-type="reel" preload="${index < 2 ? 'auto' : 'metadata'}" playsinline autoplay muted></video>` : `<img src="${escapeReelsHtml(item.mediaUrl)}" alt="${escapeReelsHtml(item.storeName)}" loading="${index < 3 ? 'eager' : 'lazy'}">`;
     return `<div class="reel-item" data-reel-index="${index}" onclick="handleScreenTap(event)">${media}
       <div class="reel-top-controls ui-element"><div class="reel-search-cluster"><button class="top-icon-btn search-trigger" onclick="openSearchFilter(event)" title="सर्च करें" aria-label="सर्च करें">${reelSketchIcon('search')}</button><div class="reel-inline-search"><input type="search" enterkeyhint="search" value="${escapeReelsHtml(activeReelsSearchQuery)}" placeholder="दुकान या लोकेशन खोजें" onkeydown="submitInlineReelsSearch(event, this)" aria-label="रील्स सर्च"><span class="search-submit-icon">${reelSketchIcon('search')}</span></div></div>${buildDatabaseExpiryTimerMarkup(item.expiresAt)}</div>
-      <div class="reel-actions-bar ui-element"><button class="action-btn star-rating-btn ${isReelRated(item) ? 'rated' : ''}" onclick="rateWithStyle(this, event)" title="रेटिंग दें" aria-label="रेटिंग दें"><span class="star-icon-wrapper">${reelSketchIcon('star')}</span><span class="rating-status"><span class="count total-like-count" style="${item.ratingCount > 0 ? '' : 'display:none;'}">${formatCompactCount(item.ratingCount)}</span></span><span class="label-text">रेटिंग</span></button><button class="action-btn" onclick="refreshReelContent(event)" title="रील्स रिफ्रेश करें" aria-label="रील्स रिफ्रेश करें">${reelSketchIcon('refresh')}<span class="label-text">रीफ्रेश</span></button><button class="action-btn" onclick="shareReelContent(event)" title="रील्स शेयर करें" aria-label="रील्स शेयर करें">${reelSketchIcon('share')}<span class="label-text">शेयर</span></button><button class="action-btn lock-save-btn ${saved ? 'is-saved locked' : ''}" onclick="toggleLockSave(this, event)" title="सुरक्षित करें" aria-label="सुरक्षित करें"><span class="lock-icon">${reelSketchIcon(saved ? 'lock' : 'unlock')}</span><span class="label-text">सुरक्षित</span></button></div>
+      <div class="reel-actions-bar ui-element"><button class="action-btn star-rating-btn ${isReelRated(item) ? 'rated' : ''}" onclick="rateWithStyle(this, event)" title="लाइक करें" aria-label="लाइक करें"><span class="star-icon-wrapper">${reelSketchIcon('heart')}</span><span class="rating-status"><span class="count total-like-count" style="${item.ratingCount > 0 ? '' : 'display:none;'}">${formatCompactCount(item.ratingCount)}</span></span><span class="label-text">लाइक</span></button><button class="action-btn" onclick="refreshReelContent(event)" title="रील्स रिफ्रेश करें" aria-label="रील्स रिफ्रेश करें">${reelSketchIcon('refresh')}<span class="label-text">रीफ्रेश</span></button><button class="action-btn" onclick="shareReelContent(event)" title="रील्स शेयर करें" aria-label="रील्स शेयर करें">${reelSketchIcon('share')}<span class="label-text">शेयर</span></button><button class="action-btn lock-save-btn ${saved ? 'is-saved locked' : ''}" onclick="toggleLockSave(this, event)" title="सुरक्षित करें" aria-label="सुरक्षित करें"><span class="lock-icon">${reelSketchIcon(saved ? 'lock' : 'unlock')}</span><span class="label-text">सुरक्षित</span></button></div>
       <div class="reel-footer ui-element"><div class="merchant-profile-row" onclick="openMerchantProfile('${escapeReelsHtml(item.id)}')"><div class="merchant-avatar"><img src="${escapeReelsHtml(item.avatar)}" alt="Store"></div><div class="merchant-details"><h3 class="store-name">${escapeReelsHtml(item.storeName)}</h3><p class="store-discount">${escapeReelsHtml(item.discount)}</p></div></div>
         <div class="map-distance-row" onclick="openGoogleMap('${escapeReelsHtml(item.lat)}', '${escapeReelsHtml(item.lon)}', '${escapeReelsHtml(item.location)}', '${escapeReelsHtml(item.id)}', '${escapeReelsHtml(item.reelId)}')"><span class="map-pin-icon">${reelSketchIcon('pin')}</span><span class="distance-text">${escapeReelsHtml(item.distance)} (मैप खोलें)</span></div></div></div>`;
   }
@@ -3893,7 +3904,7 @@ async function toggleReelLike(reelId, userId) {
       container.innerHTML = `<div class="reel-item reel-empty-result">
         <div class="reel-top-controls ui-element"><div class="reel-search-cluster"><button class="top-icon-btn search-trigger" onclick="openSearchFilter(event)" title="सर्च करें" aria-label="सर्च करें">${reelSketchIcon('search')}</button><div class="reel-inline-search"><input type="search" enterkeyhint="search" value="${escapeReelsHtml(activeReelsSearchQuery)}" placeholder="दुकान या लोकेशन खोजें" onkeydown="submitInlineReelsSearch(event, this)" aria-label="रील्स सर्च"><span class="search-submit-icon">${reelSketchIcon('search')}</span></div></div></div>
         <div class="reels-empty-state">${emptyMessage}</div>
-        <div class="reel-actions-bar ui-element"><button class="action-btn star-rating-btn" type="button" disabled aria-disabled="true" title="रेटिंग के लिए रील उपलब्ध नहीं">${reelSketchIcon('star')}<span class="label-text">रेटिंग</span></button><button class="action-btn" type="button" onclick="refreshReelContent(event)" title="फ़िल्टर हटाकर रील्स दिखाएँ" aria-label="फ़िल्टर हटाकर रील्स दिखाएँ">${reelSketchIcon('refresh')}<span class="label-text">रीसेट</span></button><button class="action-btn" type="button" disabled aria-disabled="true" title="शेयर करने के लिए रील उपलब्ध नहीं">${reelSketchIcon('share')}<span class="label-text">शेयर</span></button><button class="action-btn lock-save-btn" type="button" disabled aria-disabled="true" title="सेव करने के लिए रील उपलब्ध नहीं"><span class="lock-icon">${reelSketchIcon('unlock')}</span><span class="label-text">सुरक्षित</span></button></div>
+        <div class="reel-actions-bar ui-element"><button class="action-btn star-rating-btn" type="button" disabled aria-disabled="true" title="लाइक करने के लिए रील उपलब्ध नहीं">${reelSketchIcon('heart')}<span class="label-text">लाइक</span></button><button class="action-btn" type="button" onclick="refreshReelContent(event)" title="फ़िल्टर हटाकर रील्स दिखाएँ" aria-label="फ़िल्टर हटाकर रील्स दिखाएँ">${reelSketchIcon('refresh')}<span class="label-text">रीसेट</span></button><button class="action-btn" type="button" disabled aria-disabled="true" title="शेयर करने के लिए रील उपलब्ध नहीं">${reelSketchIcon('share')}<span class="label-text">शेयर</span></button><button class="action-btn lock-save-btn" type="button" disabled aria-disabled="true" title="सेव करने के लिए रील उपलब्ध नहीं"><span class="lock-icon">${reelSketchIcon('unlock')}</span><span class="label-text">सुरक्षित</span></button></div>
       </div>`;
       dedicatedReelsInitialized = true;
       return;
@@ -4191,30 +4202,65 @@ async function toggleReelLike(reelId, userId) {
     if (dedicatedReelMusicStarted) syncDedicatedReelMusic(item, true);
   }
 
+  const pendingReelSingleTaps = new WeakMap();
+  const reelLastTapAt = new WeakMap();
+  function showReelDoubleTapHeart(reel, event) {
+    if (!reel) return;
+    const rect = reel.getBoundingClientRect();
+    const hasPoint = Number.isFinite(event?.clientX) && Number.isFinite(event?.clientY) && (event.clientX !== 0 || event.clientY !== 0);
+    const heart = document.createElement('div');
+    heart.className = 'reel-double-tap-heart';
+    heart.setAttribute('aria-hidden', 'true');
+    heart.innerHTML = reelSketchIcon('heart');
+    heart.style.left = `${hasPoint ? event.clientX - rect.left : rect.width / 2}px`;
+    heart.style.top = `${hasPoint ? event.clientY - rect.top : rect.height / 2}px`;
+    reel.appendChild(heart);
+    setTimeout(() => heart.remove(), 720);
+  }
+  function toggleReelPlayback(reel, item) {
+    const video = reel?.querySelector('video');
+    if (!video) return;
+    if (video.paused) {
+      video.muted = false;
+      video.play().catch(() => {});
+      reel.classList.add('reel-media-playing');
+      if (item?.musicUrl) {
+        dedicatedReelMusicStarted = true;
+        syncDedicatedReelMusic(item, true);
+      }
+    } else {
+      video.pause();
+      reel.classList.remove('reel-media-playing');
+      if (item?.musicUrl) {
+        dedicatedReelMusicStarted = false;
+        stopDedicatedReelMusic(false);
+      }
+    }
+  }
   function handleScreenTap(event) {
     if (event.target.closest('.ui-element')) return;
     const reel = event.currentTarget;
     const item = getReelItemFromEvent(event);
-    toggleDedicatedReelLike(item, reel);
-    const video = reel?.querySelector('video');
-    if (video) {
-      if (video.paused) {
-        video.muted = false;
-        video.play().catch(() => {});
-        reel.classList.add('reel-media-playing');
-        if (item?.musicUrl) {
-          dedicatedReelMusicStarted = true;
-          syncDedicatedReelMusic(item, true);
-        }
-      } else {
-        video.pause();
-        reel.classList.remove('reel-media-playing');
-        if (item?.musicUrl) {
-          dedicatedReelMusicStarted = false;
-          stopDedicatedReelMusic(false);
-        }
+    const now = Date.now();
+    const lastTap = reelLastTapAt.get(reel) || 0;
+    if (now - lastTap <= 280) {
+      const pending = pendingReelSingleTaps.get(reel);
+      if (pending) clearTimeout(pending);
+      pendingReelSingleTaps.delete(reel);
+      reelLastTapAt.delete(reel);
+      // A double-tap is a like gesture only; it never removes an existing like.
+      if (!isReelRated(item) && reel.dataset.likeTogglePending !== '1') {
+        toggleDedicatedReelLike(item, reel);
       }
+      showReelDoubleTapHeart(reel, event);
+      return;
     }
+    reelLastTapAt.set(reel, now);
+    const timer = setTimeout(() => {
+      pendingReelSingleTaps.delete(reel);
+      toggleReelPlayback(reel, item);
+    }, 280);
+    pendingReelSingleTaps.set(reel, timer);
   }
 
   function openSearchFilter(event) {
@@ -4318,7 +4364,7 @@ async function toggleReelLike(reelId, userId) {
   function readReelInteractionMap(name) {
     try { return JSON.parse(localStorage.getItem(name) || '{}') || {}; } catch (_) { return {}; }
   }
-  function isReelRated(item) { return Boolean(readReelInteractionMap('starshops_rated_reels')[reelInteractionKey(item)]); }
+  function isReelRated(item) { return Boolean(readReelInteractionMap('starshops_liked_reels')[reelInteractionKey(item)]); }
   async function toggleDedicatedReelLike(item, reelElement, buttonElement = null) {
     if (!item?.reelId) {
       console.error('Like toggle skipped: current reel has no media ID.');
@@ -4332,34 +4378,46 @@ async function toggleReelLike(reelId, userId) {
     if (reelElement?.dataset.likeTogglePending === '1') return false;
     if (reelElement) reelElement.dataset.likeTogglePending = '1';
     const key = reelInteractionKey(item);
-    try {
-      const result = await toggleReelLike(item.reelId, userId);
-      if (!result) return false;
-      const likesInfo = await getReelLikesInfo(item.reelId, userId);
-      if (likesInfo.error) {
-        console.error('Like saved, but refreshed likes state could not be loaded:', likesInfo.error);
-        return false;
-      }
-
-      item.likeCount = likesInfo.likeCount;
-      item.ratingCount = likesInfo.likeCount;
+    const previousLikes = readReelInteractionMap('starshops_liked_reels');
+    const previousLiked = Boolean(previousLikes[key]);
+    const previousCount = Math.max(0, Number(item.likeCount ?? item.ratingCount) || 0);
+    const applyLikeState = (liked, count) => {
+      const safeCount = Math.max(0, Number(count) || 0);
+      item.likeCount = safeCount;
+      item.ratingCount = safeCount;
       const likes = readReelInteractionMap('starshops_liked_reels');
-      likes[key] = likesInfo.userLiked;
+      likes[key] = Boolean(liked);
       localStorage.setItem('starshops_liked_reels', JSON.stringify(likes));
       const ratings = readReelInteractionMap('starshops_rated_reels');
-      ratings[key] = likesInfo.userLiked;
+      ratings[key] = Boolean(liked);
       localStorage.setItem('starshops_rated_reels', JSON.stringify(ratings));
-
-      const starButton = buttonElement || reelElement?.querySelector('.star-rating-btn');
-      const countElement = starButton?.querySelector('.total-like-count');
+      const likeButton = buttonElement || reelElement?.querySelector('.star-rating-btn');
+      const countElement = likeButton?.querySelector('.total-like-count');
       if (countElement) {
-        countElement.textContent = formatCompactCount(likesInfo.likeCount);
-        countElement.style.display = likesInfo.likeCount > 0 ? 'inline' : 'none';
+        countElement.textContent = formatCompactCount(safeCount);
+        countElement.style.display = safeCount > 0 ? 'inline' : 'none';
       }
-      starButton?.classList.toggle('rated', likesInfo.userLiked);
-      if (starButton) toggleStar(starButton, null, likesInfo.userLiked);
-      reelElement?.classList.toggle('reel-is-liked', likesInfo.userLiked);
+      likeButton?.classList.toggle('rated', Boolean(liked));
+      if (likeButton) toggleStar(likeButton, null, Boolean(liked));
+      reelElement?.classList.toggle('reel-is-liked', Boolean(liked));
+    };
+    // Update the heart and count before waiting on the network so the tap feels instant.
+    const optimisticLiked = !previousLiked;
+    applyLikeState(optimisticLiked, previousCount + (optimisticLiked ? 1 : -1));
+    try {
+      const result = await toggleReelLike(item.reelId, userId);
+      if (!result) {
+        applyLikeState(previousLiked, previousCount);
+        return false;
+      }
+      const savedLiked = Boolean(result.liked);
+      const estimatedCount = previousCount + (savedLiked === previousLiked ? 0 : savedLiked ? 1 : -1);
+      applyLikeState(savedLiked, estimatedCount);
       return true;
+    } catch (err) {
+      console.error('Like update failed:', err?.message || err);
+      applyLikeState(previousLiked, previousCount);
+      return false;
     } finally {
       if (reelElement) delete reelElement.dataset.likeTogglePending;
     }
@@ -4369,12 +4427,15 @@ async function toggleReelLike(reelId, userId) {
     if (!button) return;
     const item = getReelItemFromEvent(event);
     if (!item) return;
-    const liked = await toggleDedicatedReelLike(item, button.closest('.reel-item'), button);
-    if (!liked) return;
+    const pendingLike = toggleDedicatedReelLike(item, button.closest('.reel-item'), button);
     const star = button.querySelector('.star-icon-wrapper');
     star?.classList.remove('rating-flash');
-    requestAnimationFrame(() => star?.classList.add('rating-flash'));
-    console.log('Reel like saved to Supabase; UI refreshed from likes table.');
+    if (button.classList.contains('rated')) {
+      requestAnimationFrame(() => star?.classList.add('rating-flash'));
+    }
+    const liked = await pendingLike;
+    if (liked) console.log('Reel like saved to Supabase; UI refreshed from likes table.');
+    else star?.classList.remove('rating-flash');
   }
   function toggleLockSave(button, event) {
     if (event) { event.preventDefault(); event.stopPropagation(); }
@@ -4994,6 +5055,7 @@ async function toggleReelLike(reelId, userId) {
   Object.entries(APP_I18N_HI_EN).forEach(([hi, en]) => { if (!APP_I18N_EN_HI[en]) APP_I18N_EN_HI[en] = hi; });
   const APP_I18N_HI_EN_EXTRA = {
     'ग्राहक समीक्षाएं': 'Customer reviews', 'रेटिंग सारांश': 'Rating summary', 'ग्राहक रिव्यू': 'Customer reviews',
+    'लाइक करें': 'Like', 'लाइक': 'Like', 'लाइक करने के लिए रील उपलब्ध नहीं': 'No reel available to like',
     'वापस जाएँ': 'Go back', 'रेटिंग दें': 'Rate', 'अपना रिव्यू लिखें': 'Write your review',
     'अपना अनुभव साझा करें': 'Share your experience', 'आपकी रेटिंग': 'Your rating',
     'अपना अनुभव लिखें...': 'Write about your experience...', 'आपकी रेटिंग और समीक्षा यहाँ दिखाई जाएगी।': 'Your rating and review will appear here.',
