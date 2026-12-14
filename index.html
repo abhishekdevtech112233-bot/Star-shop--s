@@ -195,7 +195,7 @@
     .premium-mode-body .shop-profile-card .light-box-text-fix .red-text {
       color: #DC2626 !important; 
     }
-
+ 
     .modal-close-btn { background:none; border:none; font-size:22px; font-weight:900; cursor:pointer; color:#9CA3AF; transition:color 0.3s ease, text-shadow 0.3s ease; }
     .full-post-close-btn { position: absolute; top: 12px; right: 12px; background: rgba(0,0,0,0.5); backdrop-filter: blur(4px); border: 2px solid #fff; color: #fff; width: 32px; height: 32px; border-radius: 50%; font-size: 16px; font-weight: bold; cursor: pointer; z-index: 10; display: flex; align-items: center; justify-content: center; padding: 0; transition: all 0.3s ease; }
 
@@ -818,6 +818,21 @@
     .sketch-btn.is-saved .sketch-icon {
       fill: currentColor;
     }
+
+    /* Compact counter QR viewfinder */
+    .ss-qr-wrap { display:none; flex-direction:column; align-items:center; justify-content:center; margin:12px 0; }
+    .ss-qr-wrap.is-open { display:flex; }
+    .ss-qr-box { position:relative; width:150px; height:150px; border-radius:22px; overflow:hidden; background:#0f172a; border:2px solid #f59e0b; box-shadow:0 4px 14px rgba(245,158,11,.18); }
+    .ss-qr-box video { width:100%; height:100%; object-fit:cover; display:block; pointer-events:none; }
+    .ss-qr-corners { position:absolute; inset:16px; pointer-events:none; z-index:1; }
+    .ss-qr-corners span { position:absolute; width:18px; height:18px; border:3px solid #f59e0b; }
+    .ss-qr-corners .tl { top:0; left:0; border-right:0; border-bottom:0; border-radius:6px 0 0 0; }
+    .ss-qr-corners .tr { top:0; right:0; border-left:0; border-bottom:0; border-radius:0 6px 0 0; }
+    .ss-qr-corners .bl { bottom:0; left:0; border-right:0; border-top:0; border-radius:0 0 0 6px; }
+    .ss-qr-corners .br { bottom:0; right:0; border-left:0; border-top:0; border-radius:0 0 6px 0; }
+    .ss-qr-laser { position:absolute; left:6px; right:6px; height:2.5px; border-radius:2px; background:linear-gradient(90deg,transparent,#fde047,#f59e0b,#fde047,transparent); box-shadow:0 0 8px #f59e0b; animation:ssLaserMove 1.8s ease-in-out infinite; }
+    @keyframes ssLaserMove { 0%,100% { top:10%; opacity:.5; } 50% { top:88%; opacity:1; } }
+    .ss-qr-close { position:absolute; top:7px; right:7px; width:22px; height:22px; border-radius:50%; border:none; background:rgba(15,23,42,.78); color:#fff; font-size:12px; line-height:1; display:inline-flex; align-items:center; justify-content:center; cursor:pointer; z-index:2; }
   </style>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 
@@ -1238,14 +1253,30 @@
 
 <div class="scanner-modal-overlay" id="scannerModalOverlay">
   <div class="scanner-card">
-    <div style="font-size:16px; font-weight:800; color:#111827;" id="scannerModalTitle">डिस्काउंट क्लेम करें</div>
-    <div style="font-size:12px; color:#6B7280; margin-top:4px;">काउंटर पर उपलब्ध 4-अंकों का पिन दर्ज करें</div>
-    <div style="margin-top: 14px;">
-      <input type="password" id="merchantSecretPinInput" class="pin-input-box" maxlength="4" placeholder="••••">
+    <div class="claim-card-header" style="display:flex;justify-content:space-between;align-items:center;gap:12px;">
+      <div>
+        <h3 class="claim-card-title" id="scannerModalTitle" data-i18n="counter_claim_title" style="margin:0;font-size:18px;font-weight:700;color:#111827;">काउंट क्लेम</h3>
+        <p class="claim-card-subtitle" id="counterClaimSub" data-i18n="counter_claim_sub" style="margin:4px 0 0;font-size:12px;color:#6b7280;">काउंटर पर QR स्कैन करें या बैकअप PIN डालें</p>
+      </div>
+      <button type="button" id="openQrScannerBtn" class="ss-cam-trigger-btn" onclick="openScannerPreview()" data-i18n-aria="scan_qr_label" aria-label="काउंटर QR स्कैन करें" style="width:40px;height:40px;border-radius:10px;border:1.5px solid #f59e0b;background:#fffbeb;color:#d97706;display:inline-flex;align-items:center;justify-content:center;cursor:pointer;flex-shrink:0;">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z"/><circle cx="12" cy="13" r="3"/></svg>
+      </button>
     </div>
-    <div style="display:flex; gap:10px; margin-top:16px;">
-      <button style="flex:1; background:#F3F4F6; border:none; padding:11px; border-radius:10px; font-weight:700; cursor:pointer; color:#111;" class="modal-close-btn" style="font-size:14px;" onclick="closePinModal()">रद्द करें</button>
-      <button style="flex:1; background:#F59E0B; color:#fff; border:none; padding:11px; border-radius:10px; font-weight:700; cursor:pointer;" id="verifyPinBtn" onclick="verifyDiscountClaim()">वेरीफ़ाई करें</button>
+    <div class="ss-qr-wrap" id="qrScannerBox">
+      <div class="ss-qr-box">
+        <video id="qrVideo" autoplay muted playsinline></video>
+        <div class="ss-qr-corners" aria-hidden="true"><span class="tl"></span><span class="tr"></span><span class="bl"></span><span class="br"></span><div class="ss-qr-laser"></div></div>
+        <button type="button" class="ss-qr-close" onclick="closeScannerPreview()" data-i18n-aria="close_btn" aria-label="बंद करें">✕</button>
+      </div>
+      <div id="qrScanStatus" role="status" data-i18n="scan_guide" style="font-size:11px;color:#6b7280;margin-top:6px;text-align:center;">QR फ़्रेम में रखें</div>
+      <canvas id="counterQrCanvas" style="display:none;"></canvas>
+    </div>
+    <div id="pinFallbackSection">
+      <div style="margin-top: 14px;"><input type="password" id="merchantSecretPinInput" class="pin-input-box" maxlength="4" inputmode="numeric" placeholder="4 अंकों का पिन डालें" data-claim-i18n-placeholder="pin_placeholder" autocomplete="one-time-code"></div>
+      <div style="display:flex; gap:10px; margin-top:16px;">
+        <button style="flex:1; background:#F3F4F6; border:none; padding:11px; border-radius:10px; font-weight:700; cursor:pointer; color:#111;" class="modal-close-btn" onclick="closePinModal()">रद्द करें</button>
+        <button style="flex:1; background:#F59E0B; color:#fff; border:none; padding:11px; border-radius:10px; font-weight:700; cursor:pointer;" id="verifyPinBtn" onclick="verifyDiscountClaim()" data-claim-i18n="verify_btn">सत्यापित करें</button>
+      </div>
     </div>
   </div>
 </div>
@@ -4711,143 +4742,251 @@ async function toggleReelLike(reelId, userId) {
   }
   function closeSavedReelsModal() { document.getElementById('savedReelsModal').classList.remove('open'); }
 
+  let counterQrStream = null;
+  let counterQrAnimationFrame = null;
+  let counterQrScanBusy = false;
+  let counterQrDetector = null;
+  let counterQrLibraryPromise = null;
+
   function openPinModal(shopName, amount, cardId, claimTitle) {
     const currentCount = getDailyClaimCount(shopName);
-    if (currentCount >= 2) { 
-      openSuccessModal("स्टोर लिमिट समाप्त", "आप इस दुकान पर आज के 2 क्लेम पूरे कर चुके हैं। आप दूसरी दुकानों पर जाकर और भी क्लेम कर सकते हैं!"); 
-      return; 
+    if (currentCount >= 2) {
+      openSuccessModal("स्टोर लिमिट समाप्त", "आप इस दुकान पर आज के 2 क्लेम पूरे कर चुके हैं। आप दूसरी दुकानों पर जाकर और भी क्लेम कर सकते हैं!");
+      return;
     }
-    
     const store = findMerchantById(cardId);
     if (store) {
-      let sLat = store.latitude || store.lat; 
+      let sLat = store.latitude || store.lat;
       let sLon = store.longitude || store.lng || store.lon;
       if (!sLat && store.location && store.location.includes(',')) {
-         let parts = store.location.split(',');
-         sLat = parts[0].trim();
-         sLon = parts[1].trim();
+        const parts = store.location.split(','); sLat = parts[0].trim(); sLon = parts[1].trim();
       }
-      
       if (sLat && sLon && homeLat !== null && homeLon !== null) {
-        let distMeters = calculateDistanceMeters(homeLat, homeLon, parseFloat(sLat), parseFloat(sLon));
-        if (distMeters > 500) { 
-           openSuccessModal("लोकेशन अलर्ट 📍", `आप अभी इस दुकान से लगभग ${(distMeters/1000).toFixed(1)} km दूर हैं! ऑफर क्लेम करने के लिए आपका काउंटर पर मौजूद होना अनिवार्य है।`);
-           return;
+        const distMeters = calculateDistanceMeters(homeLat, homeLon, parseFloat(sLat), parseFloat(sLon));
+        if (distMeters > 500) {
+          openSuccessModal("लोकेशन अलर्ट 📍", `आप अभी इस दुकान से लगभग ${(distMeters / 1000).toFixed(1)} km दूर हैं! ऑफर क्लेम करने के लिए आपका काउंटर पर मौजूद होना अनिवार्य है।`);
+          return;
         }
       } else if (homeLat === null) {
-         openSuccessModal("GPS अलर्ट 📍", "डिस्काउंट क्लेम करने के लिए कृपया अपने फोन का असली GPS/लोकेशन ऑन करें ताकि आपकी असली लोकेशन चेक हो सके।");
-         return;
+        openSuccessModal("GPS अलर्ट 📍", "डिस्काउंट क्लेम करने के लिए कृपया अपने फोन का असली GPS/लोकेशन ऑन करें ताकि आपकी असली लोकेशन चेक हो सके।");
+        return;
       }
     }
-
     activeShopName = shopName; activeShopDiscount = amount; activeCardId = cardId; activeClaimTitle = claimTitle;
-    document.getElementById('scannerModalTitle').innerText = `${shopName} डिस्काउंट क्लेम`;
+    document.getElementById('scannerModalTitle').dataset.shopName = shopName;
+    document.getElementById('scannerModalTitle').innerText = `${shopName} ${((localStorage.getItem('starshops_app_language') || localStorage.getItem('app_language')) === 'en') ? 'Counter Claim' : 'काउंट क्लेम'}`;
     document.getElementById('merchantSecretPinInput').value = '';
     document.getElementById('verifyPinBtn').innerText = "वेरीफ़ाई करें";
+    document.getElementById('qrScannerBox').classList.remove('is-open');
+    document.getElementById('pinFallbackSection').style.display = 'block';
     document.getElementById('scannerModalOverlay').classList.add('open');
   }
 
   function openSuccessModal(title, message) {
-    document.getElementById('successModalEmoji').innerText = userStepsData.unlockedHighDiscount ? "👑" : "🎉"; 
-    document.getElementById('successModalTitle').innerText = title; 
+    document.getElementById('successModalEmoji').innerText = userStepsData.unlockedHighDiscount ? "👑" : "🎉";
+    document.getElementById('successModalTitle').innerText = title;
     document.getElementById('successModalDesc').innerText = message;
-    const btn = document.getElementById('successModalBtn'); 
-    btn.innerText = "ठीक है (OK)"; 
+    const btn = document.getElementById('successModalBtn');
+    btn.innerText = "ठीक है (OK)";
     btn.onclick = closeSuccessModal;
     document.getElementById('successModalOverlay').classList.add('open');
   }
   function closeSuccessModal() { document.getElementById('successModalOverlay').classList.remove('open'); }
-  function closePinModal() { document.getElementById('scannerModalOverlay').classList.remove('open'); }
+  function closePinModal() {
+    stopCounterQrScan();
+    document.getElementById('scannerModalOverlay').classList.remove('open');
+  }
+
+  function loadCounterQrLibrary() {
+    if (window.jsQR) return Promise.resolve();
+    if (counterQrLibraryPromise) return counterQrLibraryPromise;
+    counterQrLibraryPromise = new Promise((resolve, reject) => {
+      const script = document.createElement('script');
+      script.src = 'https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js';
+      script.onload = () => window.jsQR ? resolve() : reject(new Error('QR स्कैन लाइब्रेरी लोड नहीं हुई।'));
+      script.onerror = () => reject(new Error('QR स्कैन लाइब्रेरी लोड नहीं हो सकी। इंटरनेट जाँचें।'));
+      document.head.appendChild(script);
+    });
+    return counterQrLibraryPromise;
+  }
+
+  async function startCounterQrScan() {
+    const panel = document.getElementById('qrScannerBox');
+    const status = document.getElementById('qrScanStatus');
+    panel.classList.add('is-open');
+    status.textContent = 'कैमरा शुरू हो रहा है…';
+    try {
+      if (!navigator.mediaDevices?.getUserMedia) throw new Error('इस ब्राउज़र में कैमरा उपलब्ध नहीं है। HTTPS पेज खोलें या PIN इस्तेमाल करें।');
+      counterQrStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' } }, audio: false });
+      const video = document.getElementById('qrVideo');
+      video.srcObject = counterQrStream;
+      await video.play();
+      if ('BarcodeDetector' in window) {
+        try { counterQrDetector = new BarcodeDetector({ formats: ['qr_code'] }); } catch (_) { counterQrDetector = null; }
+      }
+      if (!counterQrDetector) await loadCounterQrLibrary();
+      status.textContent = 'काउंटर QR को कैमरे के सामने रखें।';
+      scanCounterQrFrame();
+    } catch (err) {
+      stopCounterQrScan();
+      panel.classList.remove('is-open');
+      openSuccessModal('कैमरा उपलब्ध नहीं', err?.message || 'कैमरा शुरू नहीं हो सका। PIN से जारी रखें।');
+    }
+  }
+
+  function stopCounterQrScan() {
+    if (counterQrAnimationFrame) cancelAnimationFrame(counterQrAnimationFrame);
+    counterQrAnimationFrame = null; counterQrScanBusy = false; counterQrDetector = null;
+    if (counterQrStream) counterQrStream.getTracks().forEach(track => track.stop());
+    counterQrStream = null;
+    const video = document.getElementById('qrVideo');
+    if (video) video.srcObject = null;
+    const box = document.getElementById('qrScannerBox');
+    if (box) box.classList.remove('is-open');
+  }
+
+  async function openScannerPreview() { return startCounterQrScan(); }
+  function closeScannerPreview() { stopCounterQrScan(); }
+  window.handleScannedCounterQr = handleCounterQrToken;
+  window.startCounterQrScan = startCounterQrScan;
+  window.stopCounterQrScan = stopCounterQrScan;
+
+  async function scanCounterQrFrame() {
+    const video = document.getElementById('qrVideo');
+    if (!counterQrStream || !video || video.readyState < 2 || counterQrScanBusy) {
+      if (counterQrStream) counterQrAnimationFrame = requestAnimationFrame(scanCounterQrFrame);
+      return;
+    }
+    counterQrScanBusy = true;
+    try {
+      let rawValue = '';
+      if (counterQrDetector) {
+        const codes = await counterQrDetector.detect(video);
+        rawValue = codes?.[0]?.rawValue || '';
+      } else {
+        const canvas = document.getElementById('counterQrCanvas');
+        const ctx = canvas.getContext('2d', { willReadFrequently: true });
+        canvas.width = video.videoWidth; canvas.height = video.videoHeight;
+        ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+        const result = window.jsQR(ctx.getImageData(0, 0, canvas.width, canvas.height).data, canvas.width, canvas.height, { inversionAttempts: 'attemptBoth' });
+        rawValue = result?.data || '';
+      }
+      if (rawValue) {
+        stopCounterQrScan();
+        await handleCounterQrToken(rawValue);
+        return;
+      }
+    } catch (err) {
+      console.warn('QR scan frame failed:', err);
+    } finally {
+      counterQrScanBusy = false;
+    }
+    if (counterQrStream) counterQrAnimationFrame = requestAnimationFrame(scanCounterQrFrame);
+  }
+
+  function extractCounterQrToken(rawValue) {
+    const raw = String(rawValue || '').trim();
+    if (!raw) return '';
+    try {
+      const parsed = new URL(raw);
+      const token = parsed.searchParams.get('token') || parsed.searchParams.get('qr_token');
+      if (token) return token.trim();
+    } catch (_) {}
+    const match = raw.match(/(?:^|[?&])(?:qr_token|token)=([^&]+)/i);
+    return match ? decodeURIComponent(match[1]).trim() : raw;
+  }
+
+  async function handleCounterQrToken(rawValue) {
+    const token = extractCounterQrToken(rawValue);
+    if (!token) { openSuccessModal('अमान्य QR', 'इस QR में qr_token नहीं मिला।'); return; }
+    const status = document.getElementById('qrScanStatus');
+    document.getElementById('qrScannerBox').classList.add('is-open');
+    status.textContent = 'दुकान का QR सत्यापित हो रहा है…';
+    try {
+      const { data: merchant, error } = await supabaseClient
+        .from('merchants').select('id, store_name, qr_token').eq('qr_token', token).maybeSingle();
+      if (error) throw error;
+      if (!merchant) throw new Error('यह QR किसी सत्यापित दुकान से मेल नहीं खाता।');
+      if (String(merchant.id) !== String(activeCardId)) throw new Error('यह QR दूसरी दुकान का है। कृपया इस दुकान का काउंटर QR स्कैन करें।');
+      await submitVerifiedClaim('qr');
+    } catch (err) {
+      document.getElementById('qrScannerBox').classList.remove('is-open');
+      openSuccessModal('QR सत्यापन विफल', err?.message || 'QR सत्यापित नहीं हो सका।');
+    }
+  }
 
   async function verifyDiscountClaim() {
     const pin = document.getElementById('merchantSecretPinInput').value.trim();
-    if (pin.length !== 4) { openSuccessModal("त्रुटि", "कृपया सही 4-अंकों का पिन दर्ज करें।"); return; }
+    if (!/^\d{4}$/.test(pin)) { openSuccessModal("त्रुटि", "कृपया सही 4-अंकों का पिन दर्ज करें।"); return; }
     document.getElementById('verifyPinBtn').innerText = "जाँच हो रही है...";
+    await submitVerifiedClaim('pin');
+  }
 
+  async function submitVerifiedClaim(method) {
     try {
-      const merchantId = activeCardId;
-      const userPhone = currentUserPhone;
-      const { error: claimErr } = await supabaseClient
-        .from('merchant_claims')
-        .insert([{
-          merchant_id: merchantId,
-          user_phone: userPhone || null,
-          coins_claimed: 0,
-          claim_status: 'claimed'
-        }]);
-
-      if (claimErr) {
-        throw new Error(claimErr.message);
-      }
+      const { error: claimErr } = await supabaseClient.from('claims').insert([{
+        merchant_id: activeCardId,
+        method: method
+      }]);
+      if (claimErr) throw new Error(claimErr.message);
 
       closePinModal();
-      {
-        let currentCount = getDailyClaimCount(activeShopName) + 1;
-
-        const handleStepsAndUnlock = (stepsWalked) => {
-          userStepsData.currentSteps += stepsWalked;
-          if (userStepsData.currentSteps >= userStepsData.targetSteps) {
-            userStepsData.currentSteps = userStepsData.targetSteps;
-            if (!userStepsData.unlockedHighDiscount) { 
-                userStepsData.unlockedHighDiscount = true; 
-                activateHighDiscountZoneUIMode();
-                setTimeout(openHighDiscountUnlockModal, 1200); 
-            }
-          }
-          localStorage.setItem('star_user_steps_goal', JSON.stringify(userStepsData)); 
-          updateAllStoreCardsStepsUI(); 
-          
-          userFootprints += stepsWalked;
-          localStorage.setItem('starshops_total_footprints', userFootprints);
-          syncConsumerProfileToSupabase();
-          if(document.getElementById('statFootprintCount')) document.getElementById('statFootprintCount').innerText = userFootprints;
-        };
-
-        if (navigator.geolocation && homeLat !== null) {
-          navigator.geolocation.getCurrentPosition((position) => {
-            const distanceMeters = calculateDistanceMeters(homeLat, homeLon, position.coords.latitude, position.coords.longitude);
-            let stepsWalked = Math.round(distanceMeters / 0.762);
-            if (stepsWalked < 500) stepsWalked = 500; 
-            
-            handleStepsAndUnlock(stepsWalked);
-            
-            homeLat = position.coords.latitude;
-            homeLon = position.coords.longitude;
-          }, (error) => {
-             handleStepsAndUnlock(500);
-          });
-        } else {
-          handleStepsAndUnlock(500);
-        }
-
-        userClaimHistory.unshift({
-            rawDate: new Date().toISOString(),
-            date: new Date().toLocaleDateString('hi-IN'),
-            store: activeShopName,
-            saved: activeClaimTitle
-        });
-        localStorage.setItem('starshops_local_claims', JSON.stringify(userClaimHistory));
-        updateLiveSavingsDetector();
-
-        openSuccessModal("सफलता!", `सफलता! ${activeShopName} का ऑफर (${currentCount === 1 ? 'क्लेम' : 'रीक्लेम'}) वेरीफ़ाई हो गया है।`);
-
-        const cardEl = document.getElementById(`storeCard_${activeCardId}`);
-        const btnEl = document.getElementById(`cardBtn_${activeCardId}`);
-        if (cardEl && btnEl) {
-          cardEl.setAttribute('data-claim-count', currentCount); cardEl.setAttribute('data-keywords', cardEl.getAttribute('data-keywords') + ' claimed');
-          
-          if (currentCount === 1) {
-            cardEl.classList.replace('reclaimed-card', 'claimed-card') || cardEl.classList.add('claimed-card');
-            btnEl.innerText = "🔄 रीक्लेम करें (Reclaim)"; btnEl.className = "scan-action-btn reclaim-btn";
-          } else if (currentCount >= 2) {
-            cardEl.classList.replace('claimed-card', 'reclaimed-card') || cardEl.classList.add('reclaimed-card');
-            btnEl.innerText = "✓ स्टोर लिमिट पूरी"; btnEl.disabled = true; btnEl.style.background = "#9CA3AF"; btnEl.style.cursor = "not-allowed";
-            setTimeout(() => { cardEl.style.transition = "transform 0.5s ease, opacity 0.5s ease"; cardEl.style.transform = "translateX(400px)"; cardEl.style.opacity = "0"; setTimeout(() => cardEl.remove(), 500); }, 1200);
+      const currentCount = getDailyClaimCount(activeShopName) + 1;
+      const handleStepsAndUnlock = (stepsWalked) => {
+        userStepsData.currentSteps += stepsWalked;
+        if (userStepsData.currentSteps >= userStepsData.targetSteps) {
+          userStepsData.currentSteps = userStepsData.targetSteps;
+          if (!userStepsData.unlockedHighDiscount) {
+            userStepsData.unlockedHighDiscount = true;
+            activateHighDiscountZoneUIMode();
+            setTimeout(openHighDiscountUnlockModal, 1200);
           }
         }
-        
+        localStorage.setItem('star_user_steps_goal', JSON.stringify(userStepsData));
+        updateAllStoreCardsStepsUI();
+        userFootprints += stepsWalked;
+        localStorage.setItem('starshops_total_footprints', userFootprints);
+        syncConsumerProfileToSupabase();
+        if (document.getElementById('statFootprintCount')) document.getElementById('statFootprintCount').innerText = userFootprints;
+      };
+      if (navigator.geolocation && homeLat !== null) {
+        navigator.geolocation.getCurrentPosition((position) => {
+          const distanceMeters = calculateDistanceMeters(homeLat, homeLon, position.coords.latitude, position.coords.longitude);
+          handleStepsAndUnlock(Math.max(500, Math.round(distanceMeters / 0.762)));
+          homeLat = position.coords.latitude; homeLon = position.coords.longitude;
+        }, () => handleStepsAndUnlock(500));
+      } else handleStepsAndUnlock(500);
+
+      userClaimHistory.unshift({
+        rawDate: new Date().toISOString(),
+        date: new Date().toLocaleDateString('hi-IN'),
+        store: activeShopName,
+        saved: activeClaimTitle,
+        method: method
+      });
+      localStorage.setItem('starshops_local_claims', JSON.stringify(userClaimHistory));
+      updateLiveSavingsDetector();
+      openSuccessModal("सफलता!", `सफलता! ${activeShopName} का ऑफर (${currentCount === 1 ? 'क्लेम' : 'रीक्लेम'}) ${method === 'qr' ? 'QR से' : 'PIN से'} वेरीफ़ाई हो गया है।`);
+
+      const cardEl = document.getElementById(`storeCard_${activeCardId}`);
+      const btnEl = document.getElementById(`cardBtn_${activeCardId}`);
+      if (cardEl && btnEl) {
+        cardEl.setAttribute('data-claim-count', currentCount);
+        cardEl.setAttribute('data-keywords', `${cardEl.getAttribute('data-keywords')} claimed`);
+        if (currentCount === 1) {
+          cardEl.classList.replace('reclaimed-card', 'claimed-card') || cardEl.classList.add('claimed-card');
+          btnEl.innerText = "🔄 रीक्लेम करें (Reclaim)"; btnEl.className = "scan-action-btn reclaim-btn";
+        } else if (currentCount >= 2) {
+          cardEl.classList.replace('claimed-card', 'reclaimed-card') || cardEl.classList.add('reclaimed-card');
+          btnEl.innerText = "✓ स्टोर लिमिट पूरी"; btnEl.disabled = true; btnEl.style.background = "#9CA3AF"; btnEl.style.cursor = "not-allowed";
+          setTimeout(() => {
+            cardEl.style.transition = "transform 0.5s ease, opacity 0.5s ease";
+            cardEl.style.transform = "translateX(400px)"; cardEl.style.opacity = "0";
+            setTimeout(() => cardEl.remove(), 500);
+          }, 1200);
+        }
       }
-    } catch(e) {
+    } catch (e) {
       closePinModal();
       openSuccessModal("त्रुटि", e?.message || "सर्वर से कनेक्ट नहीं हो सका।");
     }
@@ -5080,6 +5219,16 @@ async function toggleReelLike(reelId, userId) {
   };
   Object.assign(APP_I18N_EN_HI, APP_I18N_EN_HI_EXTRA);
   Object.keys(APP_I18N_EN_HI_EXTRA).forEach(en => { if (APP_I18N_HI_EN[en] === undefined) APP_I18N_HI_EN[en] = en; });
+  const APP_I18N_HI_EN_COMPLETE = {"0 रिव्यू":"0 Reviews","4 अंकों का पिन डालें":"Enter the 4-digit PIN","QR फ़्रेम में रखें":"Place in the QR frame","अच्छा":"Good","अच्छी":"Good","अट्ठाइस":"Twenty-eight","अट्ठाईस":"Twenty-eight","अठारह":"Eighteen","अपना अनुभव लिखें...":"Write about your experience...","अपना अनुभव साझा करें":"Share your experience","अपना एरिया चुनें":"Choose your area","अपना एरिया लिखें":"Enter your area","अपना रिव्यू लिखें":"Write your review","अभी":"Now","आठ":"Eight","आपका चुना हुआ एरिया सेट किया जा रहा है…":"Setting your selected area…","आपकी रेटिंग":"Your rating","आपकी रेटिंग और समीक्षा यहाँ दिखाई जाएगी।":"Your rating and review will appear here.","इंतज़ार":"Wait","इंतजार":"Wait","इक्कीस":"Twenty-one","उत्तर":"Answer","उनतीस":"Twenty-nine","उन्नीस":"Nineteen","एक":"One","एरिया टाइप करें या बिना एरिया लिखे स्कैन दबाएँ":"Enter an area or press Scan without entering one","काउंट क्लेम":"Counter Claim","काउंटर QR स्कैन करें":"Scan counter QR","काउंटर पर QR स्कैन करें या बैकअप PIN डालें":"Scan the QR at the counter or enter the backup PIN","क्लेम":"Claim","खराब":"Bad","खोज रहे हैं…":"Searching…","गलत":"Wrong","ग्यारह":"Eleven","ग्राहक":"Customer","ग्राहक रिव्यू":"Customer reviews","ग्राहक समीक्षाएं":"Customer reviews","घटिया":"Poor","चार":"Four","चौदह":"Fourteen","चौबीस":"Twenty-four","छब्बीस":"Twenty-six","छह":"Six","जबरदस्त":"Amazing","डेस्कटॉप व्यू पर स्विच करें / Switch to Desktop View":"Switch to Desktop View","तीन":"Three","तीस":"Thirty","तेईस":"Twenty-three","तेज":"Fast","तेज़":"Fast","तेरह":"Thirteen","दस":"Ten","दिक्कत":"Problem","देरी":"Delay","दो":"Two","नई":"New","नौ":"Nine","पंद्रह":"Fifteen","पच्चीस":"Twenty-five","पन्द्रह":"Fifteen","परेशानी":"Issue","पसंद":"Like","पाँच":"Five","पांच":"Five","पार्लर":"Parlor","फिर कोशिश करें":"Try again","बकवास":"Nonsense","बढ़िया":"Great","बाइस":"Twenty-two","बाईस":"Twenty-two","बारह":"Twelve","बीस":"Twenty","बेगमपुर":"Begampur","बेगमपुर, दिल्ली":"Begampur, Delhi","बेगमपुर, दिल्ली (डेमो)":"Begampur, Delhi (Demo)","बेहतरीन":"Excellent","ब्राउज़र की लोकेशन अनुमति माँगी जा रही है…":"Requesting location permission from your browser…","मस्त":"Awesome","महँगा":"Expensive","महंगा":"Expensive","यह ब्राउज़र GPS सपोर्ट नहीं करता। एरिया लिखकर स्कैन करें।":"This browser does not support GPS. Enter an area and tap Scan.","रिव्यू":"Review","रिव्यू देखें और रेटिंग दें":"View reviews and rate","रीसेट":"Reset","रुखा":"Rude","रूखा":"Rude","रेटिंग सारांश":"Rating summary","रोहिणी":"Rohini","लाइक":"Like","लाइक करने के लिए रील उपलब्ध नहीं":"No reel available to like","लोकेशन अनुमति दें":"Allow location access","लोकेशन अनुमति नहीं मिली। ब्राउज़र सेटिंग बदलें या ऊपर एरिया लिखें।":"Location permission was not granted. Change your browser settings or enter an area above.","लोकेशन नहीं मिली—GPS चालू रखें, अनुमति जाँचें; फिर से कोशिश जारी है…":"Location not found. Turn on GPS, check permissions, and trying again…","वापस जाएँ":"Go back","शानदार":"Great","शेयर करने के लिए रील उपलब्ध नहीं":"No reel available to share","शेयर करें":"Share","सत्ताइस":"Twenty-seven","सत्ताईस":"Twenty-seven","सत्यापित करें":"Verify","सत्रह":"Seventeen","सबमिट":"Submit","समय समाप्त":"Time’s up","सही":"Correct","सात":"Seven","साफ":"Clear","साफ़":"Clear","सेक्टर":"Sector","सेव करने के लिए रील उपलब्ध नहीं":"No reel available to save","सैलून":"Salon","सोलह":"Sixteen","स्कैन":"Scan","स्कैन दबाने पर GPS अनुमति माँगी जाएगी।":"GPS permission will be requested when you tap Scan.","स्कैन हो रहा है…":"Scanning…","स्टोर":"Store","हाई":"High","हिन्दी":"Hindi","०१२३४५६७८९":"०१२३४५६७८९","🕒 समय (Timing):":"🕒 Time (Timing):","मोबाइल व्यू पर स्विच करें / Switch to Mobile View":"Switch to Mobile View","दुकानें अपडेट हो रही हैं...":"Updating stores...","इलाका चुनें":"Choose area","लोकेशन खोजी जा रही है...":"Finding location...","आपकी लोकेशन":"Your location","आपका Golden Theme सक्रिय हो गया!":"Your Golden Theme is now active!","शानदार! आपने 2000 कदम पूरे कर लिए। अब Star Shop ऐप Golden Theme में है।":"Great! You reached 2,000 steps. Star Shop is now in Golden Theme.","GPS अलर्ट 📍":"GPS Alert 📍","लोकेशन अलर्ट 📍":"Location Alert 📍","स्टोर लिमिट समाप्त":"Store limit reached","आप इस दुकान पर आज के 2 क्लेम पूरे कर चुके हैं। आप दूसरी दुकानों पर जाकर और भी क्लेम कर सकते हैं!":"You have used both claims at this store today. Visit other stores to claim more offers!","डिस्काउंट क्लेम करने के लिए कृपया अपने फोन का असली GPS/लोकेशन ऑन करें ताकि आपकी असली लोकेशन चेक हो सके।":"Please turn on your phone GPS/location so we can verify your location before claiming the discount.","वेरीफ़ाई करें":"Verify","जाँच हो रही है...":"Verifying…","कैमरा शुरू हो रहा है…":"Starting camera…","काउंटर QR को कैमरे के सामने रखें।":"Hold the counter QR in front of the camera.","कैमरा उपलब्ध नहीं":"Camera unavailable","कैमरा शुरू नहीं हो सका। PIN से जारी रखें।":"Could not start the camera. Continue with PIN.","अमान्य QR":"Invalid QR","इस QR में qr_token नहीं मिला।":"No qr_token was found in this QR code.","दुकान का QR सत्यापित हो रहा है…":"Verifying the shop QR…","QR सत्यापन विफल":"QR verification failed","यह QR किसी सत्यापित दुकान से मेल नहीं खाता।":"This QR does not match a verified shop.","यह QR दूसरी दुकान का है। कृपया इस दुकान का काउंटर QR स्कैन करें।":"This QR belongs to another shop. Scan this shop’s counter QR.","कृपया सही 4-अंकों का पिन दर्ज करें।":"Enter the correct 4-digit PIN.","त्रुटि":"Error","सर्वर से कनेक्ट नहीं हो सका।":"Could not connect to the server.","सफलता!":"Success!","ठीक है (OK)":"Okay","आज क्लेम:":"Claims today:","इस महीने कुल:":"Total this month:"};
+  Object.assign(APP_I18N_HI_EN, APP_I18N_HI_EN_COMPLETE);
+  Object.entries(APP_I18N_HI_EN_COMPLETE).forEach(([hi, en]) => {
+    if (!APP_I18N_EN_HI[en]) APP_I18N_EN_HI[en] = hi;
+  });
+  const APP_I18N_HI_EN_AUDITED = {"PIN से":"By PIN","QR सत्यापित नहीं हो सका।":"QR could not be verified.","QR से":"By QR","QR स्कैन लाइब्रेरी लोड नहीं हुई।":"QR scanning library did not load.","QR स्कैन लाइब्रेरी लोड नहीं हो सकी। इंटरनेट जाँचें।":"Could not load the QR scanning library. Check your internet connection.","[[VAR0]] ऑफर आज":"[[VAR0]] offer today","[[VAR0]] का ऑफ़र आपकी सेव्ड डील्स में जोड़ दिया गया है।":"[[VAR0]]'s offer has been added to your saved deals.","[[VAR0]] का ऑफ़र सेव्ड डील्स से हटा दिया गया है।":"[[VAR0]]'s offer has been removed from your saved deals.","[[VAR0]] कार्ड्स":"[[VAR0]] cards","[[VAR0]] दिन पहले":"[[VAR0]] days ago","[[VAR0]] नए अलर्ट्स":"[[VAR0]] new alerts","[[VAR0]] महीने पहले":"[[VAR0]] months ago","[[VAR0]] रिव्यू":"[[VAR0]] reviews","[[VAR0]] लाइव हो चुकी है!":"[[VAR0]] is now live!","[[VAR0]] स्टार अनुभव":"[[VAR0]]-star experience","[[VAR0]] हफ्ते पहले":"[[VAR0]] weeks ago","[[VAR0]] — ग्राहक समीक्षाएं":"[[VAR0]] — Customer reviews","[[VAR0]], दिल्ली":"[[VAR0]], Delhi","[[VAR0]]घं [[VAR1]]मि में समाप्त":"Ends in [[VAR0]] h [[VAR1]] min","[[VAR24]] (मैप खोलें)":"[[VAR24]] (Open map)","[[VAR2]] स्टार":"[[VAR2]] stars","| इस महीने कुल:":"| Total this month:","अपने profile के लिए नया नाम लिखें।":"Enter a new name for your profile.","अभी कोई रिव्यू नहीं है।":"No reviews yet.","अभी तक कोई कार्ड क्लेम नहीं किया गया है।":"No cards have been claimed yet.","आप":"You","आप अभी इस दुकान से लगभग [[VAR0]] km दूर हैं! ऑफर क्लेम करने के लिए आपका काउंटर पर मौजूद होना अनिवार्य है।":"You are currently about [[VAR0]] km away from this shop! You must be at the counter to claim the offer.","आपका नाम":"Your name","आपकी प्रोफाइल फोटो सफलतापूर्वक सेट हो गई है।":"Your profile photo has been set successfully.","इस ब्राउज़र में कैमरा उपलब्ध नहीं है। HTTPS पेज खोलें या PIN इस्तेमाल करें।":"Camera is not available in this browser. Open an HTTPS page or use a PIN.","ऑफर: [[VAR0]] विवरण: [[VAR1]]":"Offer: [[VAR0]] Details: [[VAR1]]","कोई खुली हुई दुकान उपलब्ध नहीं है।":"No open shops are available.","खुली है (आज)":"Open (today)","डेटा सफलतापूर्वक मिल गया:":"Data retrieved successfully:","दुकान [[VAR21]]":"Shop [[VAR21]]","दुकान की पहचान नहीं मिली। कृपया दोबारा कोशिश करें।":"Shop not found. Please try again.","नई reels load नहीं हो सकीं:":"Could not load new reels:","नाम बदलें":"Change name","पूरा कैप्शन देखने के लिए क्लिक करें":"Click to view the full caption","पॉज़":"Pause","पोस्ट डेटा लोड हो रहा है...":"Loading post data...","पोस्ट लोड करने में एरर:":"Error loading post:","प्ले":"Play","बंद है":"Closed","म्यूजिक पॉज़ करें":"Pause music","म्यूजिक प्ले करें":"Play music","रिव्यू सेव नहीं हुआ:":"Review could not be saved:","रीक्लेम":"Reclaim","रील का लिंक क्लिपबोर्ड में कॉपी हो गया है।":"Reel link copied to clipboard.","लाइक करें":"Like","लाइक करें ([[VAR0]])":"Like ([[VAR0]])","लागू शर्तें और विवरण:":"Terms and details:","लोकेशन देखें":"View location","व्यू मोड बदलें / Toggle view mode":"Toggle view mode","शेयर करें - [[VAR0]] बार":"Share - [[VAR0]] times","सटीक एरिया: [[VAR0]] (पिन: [[VAR1]])":"Exact area: [[VAR0]] (PIN: [[VAR1]])","सफलता! [[VAR0]] का ऑफर ([[VAR1]]) [[VAR2]] वेरीफ़ाई हो गया है।":"Success! The offer for [[VAR0]] ([[VAR1]]) was verified via [[VAR2]].","सफलता! 📸":"Success! 📸","सलून":"Salon","सेव करें":"Save","⭐ रील और ऑफर सफलतापूर्वक सेव कर लिया गया है! ⚠️ चेतावनी: यह ऑफर आज रात 12:00 बजे के बाद गायब हो जाएगा।":"⭐ Reel and offer saved successfully! ⚠️ Warning: This offer will disappear after 12:00 AM tonight.","📂 कैटेगरी: [[VAR0]]":"📂 Category: [[VAR0]]","📍 [[VAR0]] किमी दूर • [[VAR1]]":"📍 [[VAR0]] km away • [[VAR1]]","📍 [[VAR1]] • ऑफ़र: [[VAR2]]":"📍 [[VAR1]] • Offer: [[VAR2]]","📍 पता: [[VAR0]]":"📍 Address: [[VAR0]]","🔥 [[VAR0]] का ऑफ़र: [[VAR1]]":"🔥 [[VAR0]]'s offer: [[VAR1]]","🔥 [[VAR0]] का ऑफ़र: [[VAR1]] [[VAR2]]":"🔥 [[VAR0]]'s offer: [[VAR1]] [[VAR2]]","🔥 [[VAR0]] का ऑफ़र: [[VAR1]][[VAR2]]":"🔥 [[VAR0]]'s offer: [[VAR1]][[VAR2]]","काउंट क्लेम":"Counter Claim"};
+  Object.assign(APP_I18N_HI_EN, APP_I18N_HI_EN_AUDITED);
+  Object.entries(APP_I18N_HI_EN_AUDITED).forEach(([hi, en]) => {
+    if (!APP_I18N_EN_HI[en]) APP_I18N_EN_HI[en] = hi;
+  });
   const appTranslations = {
     en: {
       brandTitle: 'STAR SHOPS', navStore: 'Stores', navReels: 'Reels', navPosts: 'Posts',
@@ -5092,6 +5241,43 @@ async function toggleReelLike(reelId, userId) {
       searchPlaceholder: "दुकान, लोकेशन, 'high' या 'claimed' खोजें..."
     }
   };
+  const CLAIM_MODAL_I18N = {
+    hi: {
+      counter_claim_title: 'काउंट क्लेम',
+      counter_claim_sub: 'काउंटर पर QR स्कैन करें या बैकअप PIN डालें',
+      pin_placeholder: '4 अंकों का पिन डालें',
+      verify_btn: 'सत्यापित करें',
+      scan_qr_label: 'काउंटर QR स्कैन करें',
+      scan_guide: 'QR फ़्रेम में रखें',
+      close_btn: 'बंद करें'
+    },
+    en: {
+      counter_claim_title: 'Counter Claim',
+      counter_claim_sub: 'Scan QR at the counter or enter backup PIN',
+      pin_placeholder: 'Enter 4-digit PIN',
+      verify_btn: 'Verify',
+      scan_qr_label: 'Scan Counter QR',
+      scan_guide: 'Place QR inside frame',
+      close_btn: 'Close'
+    }
+  };
+  function applyClaimModalLanguage(lang) {
+    const dict = CLAIM_MODAL_I18N[lang === 'en' ? 'en' : 'hi'];
+    document.querySelectorAll('[data-i18n]').forEach(el => {
+      const key = el.getAttribute('data-i18n');
+      if (dict[key] !== undefined) el.textContent = dict[key];
+    });
+    document.querySelectorAll('[data-claim-i18n-placeholder]').forEach(el => {
+      const key = el.getAttribute('data-claim-i18n-placeholder');
+      if (dict[key] !== undefined) el.placeholder = dict[key];
+    });
+    document.querySelectorAll('[data-i18n-aria]').forEach(el => {
+      const value = dict[el.getAttribute('data-i18n-aria')];
+      if (value !== undefined) { el.setAttribute('aria-label', value); el.title = value; }
+    });
+    const title = document.getElementById('scannerModalTitle');
+    if (title) title.textContent = title.dataset.shopName ? `${title.dataset.shopName} ${dict.counter_claim_title}` : dict.counter_claim_title;
+  }
   const I18N_ATTRIBUTES = ['title', 'placeholder', 'aria-label', 'alt'];
   const originalTextNodes = new WeakMap();
   const originalAttributes = new WeakMap();
@@ -5102,6 +5288,27 @@ async function toggleReelLike(reelId, userId) {
     const element = node?.nodeType === 1 ? node : node?.parentElement;
     if (!element) return false;
     return Boolean(element.closest('[data-user-content], #profileDisplayUserName, #pubProfileStoreName, #pubProfileCategory, .popup-shop-name, .popup-category-tag, #pubProfileAddress, #pubProfilePhone, #pubProfileCaption, #fullPostModalCaption, #modalShopDescContainer, .store-title, .store-name, .store-discount, .cash-save, .merchant-details, .merchant-profile-row, .store-distance, .post-header, .post-content-body, .post-caption, .user-generated-content, .card-banner img'));
+  }
+
+
+  function matchI18nTemplate(value, map) {
+    for (const [sourceTemplate, targetTemplate] of Object.entries(map)) {
+      const tokens = sourceTemplate.match(/\[\[VAR\d+\]\]/g);
+      if (!tokens || !tokens.length) continue;
+      const parts = sourceTemplate.split(/\[\[VAR\d+\]\]/g);
+      let pattern = '^';
+      parts.forEach((part, index) => {
+        pattern += part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        if (index < tokens.length) pattern += '([\\s\\S]*?)';
+      });
+      pattern += '$';
+      const match = value.match(new RegExp(pattern));
+      if (!match) continue;
+      const values = Object.create(null);
+      tokens.forEach((token, index) => { values[token] = match[index + 1]; });
+      return targetTemplate.replace(/\[\[VAR\d+\]\]/g, token => values[token] ?? '');
+    }
+    return null;
   }
 
   function lookupI18n(value, lang) {
@@ -5119,6 +5326,12 @@ async function toggleReelLike(reelId, userId) {
       match = normalized.match(/^(.+?) का ऑफ़र आपकी सेव्ड डील्स में जोड़ दिया गया है[.]$/); if (match) return `${match[1]}'s offer was added to Saved Deals.`;
       match = normalized.match(/^(.+?) का ऑफ़र सेव्ड डील्स से हटा दिया गया है[.]$/); if (match) return `${match[1]}'s offer was removed from Saved Deals.`;
       match = normalized.match(/^(.+?) का ऑफ़र: ?(.*)$/); if (match) return `${match[1]}'s offer: ${match[2]}`;
+      match = normalized.match(/^आज क्लेम:\s*$/); if (match) return 'Claims today:';
+      match = normalized.match(/^इस महीने कुल:\s*$/); if (match) return 'Total this month:';
+      match = normalized.match(/^आप अभी इस दुकान से लगभग (.+?) km दूर हैं! ऑफर क्लेम करने के लिए आपका काउंटर पर मौजूद होना अनिवार्य है।$/);
+      if (match) return `You are about ${match[1]} km from this shop. You must be at the counter to claim this offer.`;
+      match = normalized.match(/^सफलता! (.+?) का ऑफर \((क्लेम|रीक्लेम)\) (QR से|PIN से) वेरीफ़ाई हो गया है।$/);
+      if (match) return `Success! The ${match[2] === 'रीक्लेम' ? 'reclaim' : 'claim'} for ${match[1]} was verified via ${match[3] === 'QR से' ? 'QR' : 'PIN'}.`;
       if (normalized === 'दुकान खुली है (आज)') return 'Store open today';
       if (normalized === 'दुकान बंद है') return 'Store closed';
       match = normalized.match(/^(.+?) — ग्राहक समीक्षाएं$/); if (match) return `${match[1]} — Customer reviews`;
@@ -5131,6 +5344,8 @@ async function toggleReelLike(reelId, userId) {
       match = normalized.match(/^(\d+) दिन पहले$/); if (match) return `${match[1]} ${match[1] === '1' ? 'day' : 'days'} ago`;
       match = normalized.match(/^(\d+) हफ्त(?:ा|े) पहले$/); if (match) return `${match[1]} ${match[1] === '1' ? 'week' : 'weeks'} ago`;
       match = normalized.match(/^(\d+) महीन(?:ा|े) पहले$/); if (match) return `${match[1]} ${match[1] === '1' ? 'month' : 'months'} ago`;
+      const templated = matchI18nTemplate(normalized, APP_I18N_HI_EN_AUDITED);
+      if (templated !== null) return templated;
       return null;
     }
     if (APP_I18N_HI_EN[normalized] !== undefined) return normalized;
@@ -5157,11 +5372,13 @@ async function toggleReelLike(reelId, userId) {
     match = normalized.match(/^(\d+) (?:day|days) ago$/); if (match) return `${match[1]} दिन पहले`;
     match = normalized.match(/^(\d+) (?:week|weeks) ago$/); if (match) return `${match[1]} हफ्ते पहले`;
     match = normalized.match(/^(\d+) (?:month|months) ago$/); if (match) return `${match[1]} महीने पहले`;
+    const templatedHindi = matchI18nTemplate(normalized, APP_I18N_EN_HI);
+    if (templatedHindi !== null) return templatedHindi;
     return null;
   }
 
   function translateTextNode(node, fromLang, toLang) {
-    if (!node || node.nodeType !== Node.TEXT_NODE || isProtectedUserContent(node)) return;
+    if (!node || node.nodeType !== Node.TEXT_NODE) return;
     const current = node.nodeValue;
     if (!normalizeI18nText(current)) return;
     let original = originalTextNodes.get(node);
@@ -5176,7 +5393,7 @@ async function toggleReelLike(reelId, userId) {
   }
 
   function translateAttributes(element, fromLang, toLang) {
-    if (!element || element.nodeType !== Node.ELEMENT_NODE || isProtectedUserContent(element)) return;
+    if (!element || element.nodeType !== Node.ELEMENT_NODE) return;
     let saved = originalAttributes.get(element);
     if (!saved) { saved = Object.create(null); originalAttributes.set(element, saved); }
     I18N_ATTRIBUTES.forEach(attribute => {
@@ -5201,7 +5418,7 @@ async function toggleReelLike(reelId, userId) {
     const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
       acceptNode(node) {
         const parent = node.parentElement;
-        if (!parent || ['SCRIPT', 'STYLE', 'NOSCRIPT', 'OPTION'].includes(parent.tagName) || isProtectedUserContent(node)) return NodeFilter.FILTER_REJECT;
+        if (!parent || ['SCRIPT', 'STYLE', 'NOSCRIPT', 'OPTION'].includes(parent.tagName)) return NodeFilter.FILTER_REJECT;
         return NodeFilter.FILTER_ACCEPT;
       }
     });
@@ -5268,6 +5485,7 @@ async function toggleReelLike(reelId, userId) {
 
     // First translate the rest of the app, then apply the explicitly keyed core labels.
     loadTranslations(next);
+    applyClaimModalLanguage(next);
     const idToTranslation = {
       appBrandTitleText: t.brandTitle,
       navStoreText: t.navStore,
