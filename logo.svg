@@ -1,61 +1,38 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="100%" height="100%">
+<svg id="starShopLogoSvg" viewBox="0 0 512 512" width="100%" height="100%" fill="none" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Star Shop Logo">
   <defs>
-    <!-- चमकीला और वाइब्रेंट रूबी रेड ग्रेडिएंट (छत के लिए) -->
-    <linearGradient id="roofRed" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" stop-color="#FF3B30"/>
-      <stop offset="100%" stop-color="#C70000"/>
+    <linearGradient id="ssBgGrad" x1="40" y1="40" x2="472" y2="472" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FF6A00"/>
+      <stop offset="55%" stop-color="#FF8E14"/>
+      <stop offset="100%" stop-color="#FFB81C"/>
     </linearGradient>
-
-    <!-- एकदम ब्राइट और हाई-कॉन्ट्रास्ट गोल्डन-येलो (दुकान के बेस के लिए) -->
-    <linearGradient id="storeYellow" x1="0%" y1="0%" x2="0%" y2="100%">
-      <stop offset="0%" stop-color="#FFD700"/>
-      <stop offset="100%" stop-color="#FFA500"/>
-    </linearGradient>
-
-    <!-- खिड़की और दरवाजे के लिए सुपर-ग्लो सायन/ब्लू -->
-    <linearGradient id="glassBlue" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" stop-color="#00F2FE"/>
-      <stop offset="100%" stop-color="#4FACFE"/>
-    </linearGradient>
-
-    <!-- डीप रिच ब्लैक बैकग्राउंड जो गोल्डन फ्रेम और रंगों को और ज्यादा उभारेगा -->
-    <linearGradient id="bgBlack" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" stop-color="#141414"/>
-      <stop offset="100%" stop-color="#000000"/>
-    </linearGradient>
-
-    <!-- शैडो और पॉप-अप इफ़ेक्ट -->
-    <filter id="popShadow" x="-20%" y="-20%" width="140%" height="140%">
-      <feDropShadow dx="0" dy="6" stdDeviation="8" flood-color="#000000" flood-opacity="0.8"/>
+    <clipPath id="ssSquircleClip">
+      <rect x="28" y="28" width="456" height="456" rx="112"/>
+    </clipPath>
+    <filter id="ssShadow" x="-12%" y="-12%" width="124%" height="128%">
+      <feDropShadow dx="0" dy="6" stdDeviation="6" flood-color="#9A3412" flood-opacity="0.25"/>
     </filter>
   </defs>
 
-  <!-- डार्क बेस बैकग्राउंड -->
-  <rect width="512" height="512" rx="116" fill="url(#bgBlack)" stroke="#FFD700" stroke-width="8"/>
+  <g clip-path="url(#ssSquircleClip)">
+    <rect x="28" y="28" width="456" height="456" fill="url(#ssBgGrad)"/>
 
-  <!-- मुख्य स्टोर आइकॉन (आँखों में चुभने वाला बोल्ड और शार्प लुक) -->
-  <g filter="url(#popShadow)">
-    <!-- बेस प्लेटफॉर्म -->
-    <rect x="100" y="380" width="312" height="24" rx="6" fill="#E0E0E0"/>
+    <!-- Soft Accent Shapes -->
+    <circle cx="410" cy="96" r="110" fill="#FFE066" fill-opacity="0.18"/>
+    <path d="M28 330C120 350 185 405 235 484H28V330Z" fill="#EA580C" fill-opacity="0.32"/>
 
-    <!-- दुकान का मुख्य पीला हिस्सा -->
-    <path d="M 120 220 L 120 380 L 392 380 L 392 220 Z" fill="url(#storeYellow)"/>
+    <g filter="url(#ssShadow)">
+      <!-- Shopping Bag / Storefront Emblem -->
+      <path d="M206 168C206 138 228 116 256 116C284 116 306 138 306 168" stroke="#FFFFFF" stroke-width="18" stroke-linecap="round"/>
+      <rect x="142" y="164" width="228" height="226" rx="42" fill="#FFFFFF"/>
 
-    <!-- बड़ी खिड़की (लेफ्ट साइड) -->
-    <rect x="150" y="250" width="90" height="90" rx="10" fill="url(#glassBlue)" stroke="#111111" stroke-width="6"/>
-    <path d="M 175 250 L 150 280" stroke="#FFFFFF" stroke-width="6" stroke-linecap="round"/>
-    <path d="M 215 250 L 150 325" stroke="#FFFFFF" stroke-width="6" stroke-linecap="round"/>
+      <!-- Store Awning Accent Strip inside Bag -->
+      <path d="M168 192H344V228C344 240 334 250 322 250C310 250 301 241 301 229C301 241 291 250 278 250C265 250 256 241 256 229C256 241 247 250 234 250C221 250 212 241 212 229C212 241 202 250 190 250C178 250 168 240 168 228V192Z" fill="#FFF3E6"/>
 
-    <!-- दरवाजा (राइट साइड) -->
-    <rect x="272" y="230" width="90" height="150" rx="8" fill="url(#glassBlue)" stroke="#111111" stroke-width="6"/>
-    <circle cx="292" cy="305" r="8" fill="#111111"/>
+      <!-- Star Emblem inside Storefront -->
+      <path d="M256 266L273 300L311 305L283 332L290 370L256 352L222 370L229 332L201 305L239 300L256 266Z" fill="#F25805"/>
+    </g>
 
-    <!-- लाल और सफेद धारियों वाली छत (Awning) -->
-    <path d="M 80 140 Q 256 100 432 140 L 412 220 L 100 220 Z" fill="url(#roofRed)" stroke="#111111" stroke-width="6"/>
-    <!-- छत की धारियां (Stripes) -->
-    <path d="M 160 123 L 150 220" stroke="#FFFFFF" stroke-width="22" stroke-linecap="round" opacity="0.9"/>
-    <path d="M 256 112 L 256 220" stroke="#FFFFFF" stroke-width="22" stroke-linecap="round" opacity="0.9"/>
-    <path d="M 352 123 L 362 220" stroke="#FFFFFF" stroke-width="22" stroke-linecap="round" opacity="0.9"/>
+    <!-- Brand Label -->
+    <text x="256" y="438" text-anchor="middle" fill="#FFFFFF" font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="36" font-weight="800" letter-spacing="4">STAR SHOP</text>
   </g>
 </svg>
- 
