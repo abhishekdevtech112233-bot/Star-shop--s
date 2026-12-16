@@ -5526,7 +5526,7 @@
       status.textContent = 'दुकान का QR सत्यापित हो रहा है…';
       try {
         const { data: merchant, error } = await supabaseClient
-          .from('merchants').select('id, store_name, qr_token').eq('qr_token', token).maybeSingle();
+          .from('merchants').select('id, shop_name, qr_token').eq('qr_token', token).maybeSingle();
         if (error) throw error;
         if (!merchant) throw new Error('यह QR किसी सत्यापित दुकान से मेल नहीं खाता।');
         if (String(merchant.id) !== String(activeCardId)) throw new Error('यह QR दूसरी दुकान का है। कृपया इस दुकान का काउंटर QR स्कैन करें।');
