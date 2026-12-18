@@ -1801,7 +1801,6 @@
     }
 
     const SUPABASE_PAGE_SIZE = 1000;
-    const SUPABASE_CATALOG_CACHE_TTL = 5 * 60 * 1000;
     let supabaseCatalogCache = { merchants: [], posts: [], reels: [], loadedAt: 0 };
     let supabaseCatalogLoadPromise = null;
 
@@ -1824,18 +1823,25 @@
     }
 
     async function getSupabaseCatalog(forceRefresh = false) {
-      const fresh = supabaseCatalogCache.loadedAt && Date.now() - supabaseCatalogCache.loadedAt < SUPABASE_CATALOG_CACHE_TTL;
-      if (!forceRefresh && fresh) return supabaseCatalogCache;
-      if (supabaseCatalogLoadPromise) return supabaseCatalogLoadPromise;
-      supabaseCatalogLoadPromise = (async () => {
+      if (!forceRefresh && supabaseCatalogCache.loadedAt) return supabaseCatalogCache;
+      if (supabaseCatalogLoadPromise) {
+        const pendingLoad = supabaseCatalogLoadPromise;
+        if (!forceRefresh) return pendingLoad;
+        // A realtime/pull refresh must not silently reuse a stale in-flight request.
+        try { await pendingLoad; } catch (_) {}
+        if (supabaseCatalogLoadPromise === pendingLoad) supabaseCatalogLoadPromise = null;
+        return getSupabaseCatalog(true);
+      }
+      const loadPromise = (async () => {
         const [merchants, posts, reels] = await Promise.all([
           fetchCompleteSupabaseTable('merchants'), fetchCompleteSupabaseTable('merchant_posts'), fetchCompleteSupabaseTable('merchant_reels')
         ]);
         supabaseCatalogCache = { merchants, posts, reels, loadedAt: Date.now() };
         return supabaseCatalogCache;
       })();
-      try { return await supabaseCatalogLoadPromise; }
-      finally { supabaseCatalogLoadPromise = null; }
+      supabaseCatalogLoadPromise = loadPromise;
+      try { return await loadPromise; }
+      finally { if (supabaseCatalogLoadPromise === loadPromise) supabaseCatalogLoadPromise = null; }
     }
 
     function applyRealtimeRowToCatalog(payload) {
@@ -1849,6 +1855,28 @@
       if (isDelete) { if (index >= 0) rows.splice(index, 1); }
       else if (index >= 0) rows[index] = { ...rows[index], ...row };
       else rows.push(row);
+    }
+
+    let catalogRealtimeChannel = null;
+    function applyPushedCatalogChange(payload) {
+      applyRealtimeRowToCatalog(payload);
+      // This re-renders from the updated in-memory snapshot; it does not fetch REST data.
+      if (supabaseCatalogCache.loadedAt) fetchLiveMerchantsFromSupabase(true, false);
+    }
+    function startCatalogRealtimeSync() {
+      if (catalogRealtimeChannel || !supabaseClient?.channel) return;
+      try {
+        catalogRealtimeChannel = supabaseClient.channel('star-shop-public-catalog')
+          .on('postgres_changes', { event: '*', schema: 'public', table: 'merchants' }, applyPushedCatalogChange)
+          .on('postgres_changes', { event: '*', schema: 'public', table: 'merchant_posts' }, applyPushedCatalogChange)
+          .on('postgres_changes', { event: '*', schema: 'public', table: 'merchant_reels' }, applyPushedCatalogChange)
+          .subscribe(status => {
+            if (status !== 'SUBSCRIBED') console.warn('Catalog realtime is unavailable; automatic polling remains disabled. Refresh manually or scroll to the shop-list bottom.');
+          });
+      } catch (error) {
+        catalogRealtimeChannel = null;
+        console.warn('Catalog realtime unavailable; automatic polling remains disabled:', error);
+      }
     }
 
     // =========================================
@@ -1931,7 +1959,58 @@
       localStorage.setItem('starshops_device_uuid', deviceUserId);
     }
 
-    function getCategoryFallbackImage() { return ''; }
+    const SHOP_CATEGORY_FALLBACK_PHOTOS = {
+      kirana: 'data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA2NDAgMzYwIiByb2xlPSJpbWciIGFyaWEtbGFiZWw9IktpcmFuYSBzaG9wIGlsbHVzdHJhdGlvbiI+CjxyZWN0IHdpZHRoPSI2NDAiIGhlaWdodD0iMzYwIiBmaWxsPSIjRjJGOEU4Ii8+CjxjaXJjbGUgY3g9IjUyMCIgY3k9IjcyIiByPSI0MiIgZmlsbD0iI0YxQjk0QyIgb3BhY2l0eT0iLjI0Ii8+CjxwYXRoIGQ9Ik0wIDI2OGg2NDB2OTJIMHoiIGZpbGw9IiNEQ0VDQzkiLz4KPHJlY3QgeD0iOTQiIHk9IjYyIiB3aWR0aD0iNDUyIiBoZWlnaHQ9IjI0MiIgcng9IjIwIiBmaWxsPSIjZmZmIiBzdHJva2U9IiNEQ0VDQzkiIHN0cm9rZS13aWR0aD0iOCIvPgo8cGF0aCBkPSJNMTIwIDg3aDQwMHY0MEgxMjB6IiBmaWxsPSIjNTA4MjNEIi8+CjxwYXRoIGQ9Ik0xMjAgMTI3aDQwMHYzMEgxMjB6IiBmaWxsPSIjRjFCOTRDIi8+CjxwYXRoIGQ9Ik0xMjAgMTI3aDUwdjMwaC01MG0xMDAtMzBoNTB2MzBoLTUwbTEwMC0zMGg1MHYzMGgtNTBtMTAwLTMwaDUwdjMwaC01MCIgZmlsbD0iI2ZmZiIgb3BhY2l0eT0iLjgiLz4KPHBhdGggZD0iTTEyOCAxNzRoMTA0djkxSDEyOHptMjgwIDBoMTA0djkxSDQwOHoiIGZpbGw9IiNGMkY4RTgiIHN0cm9rZT0iI0RDRUNDOSIgc3Ryb2tlLXdpZHRoPSI1Ii8+CjxwYXRoIGQ9Ik0xNDcgMTkxaDY2bS02NiAxOGg2Nm0tNjYgMThoNjZtMjE0LTM2aDY2bS02NiAxOGg2Nm0tNjYgMThoNjYiIHN0cm9rZT0iIzUwODIzRCIgc3Ryb2tlLXdpZHRoPSI3IiBzdHJva2UtbGluZWNhcD0icm91bmQiIG9wYWNpdHk9Ii42MiIvPgo8cmVjdCB4PSIyNTgiIHk9IjE3NCIgd2lkdGg9IjEyNCIgaGVpZ2h0PSIxMjUiIHJ4PSIxNiIgZmlsbD0iI0RDRUNDOSIvPgo8Y2lyY2xlIGN4PSIzMjAiIGN5PSIyMjQiIHI9IjQ4IiBmaWxsPSIjNTA4MjNEIi8+CjxzdmcgeD0iMjcwIiB5PSIxNzQiIHdpZHRoPSIxMDAiIGhlaWdodD0iMTAwIiB2aWV3Qm94PSIwIDAgMTAwIDEwMCI+PHBhdGggZD0iTTIxIDUxaDU4bC03IDMxSDI4eiIgZmlsbD0iI2ZmZiIgc3Ryb2tlPSIjMzE1NjNBIiBzdHJva2Utd2lkdGg9IjQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiLz48cGF0aCBkPSJNMzMgNTFjLTItMTkgMTItMjUgMTctOSA1LTE5IDIxLTE0IDE4IDkiIGZpbGw9IiM4M0I3NkMiIHN0cm9rZT0iIzMxNTYzQSIgc3Ryb2tlLXdpZHRoPSI0Ii8+PGNpcmNsZSBjeD0iMzkiIGN5PSI2MiIgcj0iNiIgZmlsbD0iI0U4OEI1MiIvPjxjaXJjbGUgY3g9IjYwIiBjeT0iNjUiIHI9IjciIGZpbGw9IiNFQUM2NEQiLz48L3N2Zz4KPHBhdGggZD0iTTI3MyAzMDB2LTExYTEzIDEzIDAgMCAxIDI2IDB2MTFtNDIgMHYtMTFhMTMgMTMgMCAwIDEgMjYgMHYxMSIgZmlsbD0iI0YxQjk0QyIvPgo8cGF0aCBkPSJNODggMzA1aDQ2NCIgc3Ryb2tlPSIjNTA4MjNEIiBzdHJva2Utd2lkdGg9IjgiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgb3BhY2l0eT0iLjU1Ii8+Cjwvc3ZnPg==',
+      pharmacy: 'data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA2NDAgMzYwIiByb2xlPSJpbWciIGFyaWEtbGFiZWw9IlBoYXJtYWN5IHNob3AgaWxsdXN0cmF0aW9uIj4KPHJlY3Qgd2lkdGg9IjY0MCIgaGVpZ2h0PSIzNjAiIGZpbGw9IiNFQUY2RjQiLz4KPGNpcmNsZSBjeD0iNTIwIiBjeT0iNzIiIHI9IjQyIiBmaWxsPSIjNjNCN0E2IiBvcGFjaXR5PSIuMjQiLz4KPHBhdGggZD0iTTAgMjY4aDY0MHY5MkgweiIgZmlsbD0iI0Q1RUNFNyIvPgo8cmVjdCB4PSI5NCIgeT0iNjIiIHdpZHRoPSI0NTIiIGhlaWdodD0iMjQyIiByeD0iMjAiIGZpbGw9IiNmZmYiIHN0cm9rZT0iI0Q1RUNFNyIgc3Ryb2tlLXdpZHRoPSI4Ii8+CjxwYXRoIGQ9Ik0xMjAgODdoNDAwdjQwSDEyMHoiIGZpbGw9IiMyRTgxNzYiLz4KPHBhdGggZD0iTTEyMCAxMjdoNDAwdjMwSDEyMHoiIGZpbGw9IiM2M0I3QTYiLz4KPHBhdGggZD0iTTEyMCAxMjdoNTB2MzBoLTUwbTEwMC0zMGg1MHYzMGgtNTBtMTAwLTMwaDUwdjMwaC01MG0xMDAtMzBoNTB2MzBoLTUwIiBmaWxsPSIjZmZmIiBvcGFjaXR5PSIuOCIvPgo8cGF0aCBkPSJNMTI4IDE3NGgxMDR2OTFIMTI4em0yODAgMGgxMDR2OTFINDA4eiIgZmlsbD0iI0VBRjZGNCIgc3Ryb2tlPSIjRDVFQ0U3IiBzdHJva2Utd2lkdGg9IjUiLz4KPHBhdGggZD0iTTE0NyAxOTFoNjZtLTY2IDE4aDY2bS02NiAxOGg2Nm0yMTQtMzZoNjZtLTY2IDE4aDY2bS02NiAxOGg2NiIgc3Ryb2tlPSIjMkU4MTc2IiBzdHJva2Utd2lkdGg9IjciIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgb3BhY2l0eT0iLjYyIi8+CjxyZWN0IHg9IjI1OCIgeT0iMTc0IiB3aWR0aD0iMTI0IiBoZWlnaHQ9IjEyNSIgcng9IjE2IiBmaWxsPSIjRDVFQ0U3Ii8+CjxjaXJjbGUgY3g9IjMyMCIgY3k9IjIyNCIgcj0iNDgiIGZpbGw9IiMyRTgxNzYiLz4KPHN2ZyB4PSIyNzAiIHk9IjE3NCIgd2lkdGg9IjEwMCIgaGVpZ2h0PSIxMDAiIHZpZXdCb3g9IjAgMCAxMDAgMTAwIj48cGF0aCBkPSJNMzkgMTZoMjJ2MjNoMjN2MjJINjF2MjNIMzlWNjFIMTZWMzloMjN6IiBmaWxsPSIjZmZmIi8+PC9zdmc+CjxwYXRoIGQ9Ik0yNzMgMzAwdi0xMWExMyAxMyAwIDAgMSAyNiAwdjExbTQyIDB2LTExYTEzIDEzIDAgMCAxIDI2IDB2MTEiIGZpbGw9IiM2M0I3QTYiLz4KPHBhdGggZD0iTTg4IDMwNWg0NjQiIHN0cm9rZT0iIzJFODE3NiIgc3Ryb2tlLXdpZHRoPSI4IiBzdHJva2UtbGluZWNhcD0icm91bmQiIG9wYWNpdHk9Ii41NSIvPgo8L3N2Zz4=',
+      dairy: 'data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA2NDAgMzYwIiByb2xlPSJpbWciIGFyaWEtbGFiZWw9IkRhaXJ5IHNob3AgaWxsdXN0cmF0aW9uIj4KPHJlY3Qgd2lkdGg9IjY0MCIgaGVpZ2h0PSIzNjAiIGZpbGw9IiNFRUY2RkIiLz4KPGNpcmNsZSBjeD0iNTIwIiBjeT0iNzIiIHI9IjQyIiBmaWxsPSIjRTZCOTU0IiBvcGFjaXR5PSIuMjQiLz4KPHBhdGggZD0iTTAgMjY4aDY0MHY5MkgweiIgZmlsbD0iI0Q4RTlGNSIvPgo8cmVjdCB4PSI5NCIgeT0iNjIiIHdpZHRoPSI0NTIiIGhlaWdodD0iMjQyIiByeD0iMjAiIGZpbGw9IiNmZmYiIHN0cm9rZT0iI0Q4RTlGNSIgc3Ryb2tlLXdpZHRoPSI4Ii8+CjxwYXRoIGQ9Ik0xMjAgODdoNDAwdjQwSDEyMHoiIGZpbGw9IiM0OTdBOUIiLz4KPHBhdGggZD0iTTEyMCAxMjdoNDAwdjMwSDEyMHoiIGZpbGw9IiNFNkI5NTQiLz4KPHBhdGggZD0iTTEyMCAxMjdoNTB2MzBoLTUwbTEwMC0zMGg1MHYzMGgtNTBtMTAwLTMwaDUwdjMwaC01MG0xMDAtMzBoNTB2MzBoLTUwIiBmaWxsPSIjZmZmIiBvcGFjaXR5PSIuOCIvPgo8cGF0aCBkPSJNMTI4IDE3NGgxMDR2OTFIMTI4em0yODAgMGgxMDR2OTFINDA4eiIgZmlsbD0iI0VFRjZGQiIgc3Ryb2tlPSIjRDhFOUY1IiBzdHJva2Utd2lkdGg9IjUiLz4KPHBhdGggZD0iTTE0NyAxOTFoNjZtLTY2IDE4aDY2bS02NiAxOGg2Nm0yMTQtMzZoNjZtLTY2IDE4aDY2bS02NiAxOGg2NiIgc3Ryb2tlPSIjNDk3QTlCIiBzdHJva2Utd2lkdGg9IjciIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgb3BhY2l0eT0iLjYyIi8+CjxyZWN0IHg9IjI1OCIgeT0iMTc0IiB3aWR0aD0iMTI0IiBoZWlnaHQ9IjEyNSIgcng9IjE2IiBmaWxsPSIjRDhFOUY1Ii8+CjxjaXJjbGUgY3g9IjMyMCIgY3k9IjIyNCIgcj0iNDgiIGZpbGw9IiM0OTdBOUIiLz4KPHN2ZyB4PSIyNzAiIHk9IjE3NCIgd2lkdGg9IjEwMCIgaGVpZ2h0PSIxMDAiIHZpZXdCb3g9IjAgMCAxMDAgMTAwIj48cGF0aCBkPSJNMzggMTdoMjRsLTQgMTIgMTMgMTJ2NDJIMjlWNDFsMTMtMTJ6IiBmaWxsPSIjZmZmIiBzdHJva2U9IiMzNTVENzUiIHN0cm9rZS13aWR0aD0iNCIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIvPjxwYXRoIGQ9Ik00MSAxN2gxOHYxM0g0MXoiIGZpbGw9IiNFOEI4NEQiLz48cGF0aCBkPSJNMzQgNTdoMzIiIHN0cm9rZT0iIzcyQUZDNiIgc3Ryb2tlLXdpZHRoPSI2Ii8+PC9zdmc+CjxwYXRoIGQ9Ik0yNzMgMzAwdi0xMWExMyAxMyAwIDAgMSAyNiAwdjExbTQyIDB2LTExYTEzIDEzIDAgMCAxIDI2IDB2MTEiIGZpbGw9IiNFNkI5NTQiLz4KPHBhdGggZD0iTTg4IDMwNWg0NjQiIHN0cm9rZT0iIzQ5N0E5QiIgc3Ryb2tlLXdpZHRoPSI4IiBzdHJva2UtbGluZWNhcD0icm91bmQiIG9wYWNpdHk9Ii41NSIvPgo8L3N2Zz4=',
+      bakery: 'data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA2NDAgMzYwIiByb2xlPSJpbWciIGFyaWEtbGFiZWw9IkJha2VyeSBzaG9wIGlsbHVzdHJhdGlvbiI+CjxyZWN0IHdpZHRoPSI2NDAiIGhlaWdodD0iMzYwIiBmaWxsPSIjRkJGMUU1Ii8+CjxjaXJjbGUgY3g9IjUyMCIgY3k9IjcyIiByPSI0MiIgZmlsbD0iI0UzQUM1RCIgb3BhY2l0eT0iLjI0Ii8+CjxwYXRoIGQ9Ik0wIDI2OGg2NDB2OTJIMHoiIGZpbGw9IiNGMUUwQzgiLz4KPHJlY3QgeD0iOTQiIHk9IjYyIiB3aWR0aD0iNDUyIiBoZWlnaHQ9IjI0MiIgcng9IjIwIiBmaWxsPSIjZmZmIiBzdHJva2U9IiNGMUUwQzgiIHN0cm9rZS13aWR0aD0iOCIvPgo8cGF0aCBkPSJNMTIwIDg3aDQwMHY0MEgxMjB6IiBmaWxsPSIjQTA2QjQ0Ii8+CjxwYXRoIGQ9Ik0xMjAgMTI3aDQwMHYzMEgxMjB6IiBmaWxsPSIjRTNBQzVEIi8+CjxwYXRoIGQ9Ik0xMjAgMTI3aDUwdjMwaC01MG0xMDAtMzBoNTB2MzBoLTUwbTEwMC0zMGg1MHYzMGgtNTBtMTAwLTMwaDUwdjMwaC01MCIgZmlsbD0iI2ZmZiIgb3BhY2l0eT0iLjgiLz4KPHBhdGggZD0iTTEyOCAxNzRoMTA0djkxSDEyOHptMjgwIDBoMTA0djkxSDQwOHoiIGZpbGw9IiNGQkYxRTUiIHN0cm9rZT0iI0YxRTBDOCIgc3Ryb2tlLXdpZHRoPSI1Ii8+CjxwYXRoIGQ9Ik0xNDcgMTkxaDY2bS02NiAxOGg2Nm0tNjYgMThoNjZtMjE0LTM2aDY2bS02NiAxOGg2Nm0tNjYgMThoNjYiIHN0cm9rZT0iI0EwNkI0NCIgc3Ryb2tlLXdpZHRoPSI3IiBzdHJva2UtbGluZWNhcD0icm91bmQiIG9wYWNpdHk9Ii42MiIvPgo8cmVjdCB4PSIyNTgiIHk9IjE3NCIgd2lkdGg9IjEyNCIgaGVpZ2h0PSIxMjUiIHJ4PSIxNiIgZmlsbD0iI0YxRTBDOCIvPgo8Y2lyY2xlIGN4PSIzMjAiIGN5PSIyMjQiIHI9IjQ4IiBmaWxsPSIjQTA2QjQ0Ii8+CjxzdmcgeD0iMjcwIiB5PSIxNzQiIHdpZHRoPSIxMDAiIGhlaWdodD0iMTAwIiB2aWV3Qm94PSIwIDAgMTAwIDEwMCI+PHBhdGggZD0iTTE1IDU0YzAtMTQgMTMtMjMgMzUtMjNzMzUgOSAzNSAyM3YyNEgxNXoiIGZpbGw9IiNmZmYiIHN0cm9rZT0iIzdCNTIzOSIgc3Ryb2tlLXdpZHRoPSI0Ii8+PHBhdGggZD0iTTMzIDM4bC03IDEybTI5LTEzLTcgMTRtMjUtMTAtNyAxMSIgc3Ryb2tlPSIjRDc5QjUyIiBzdHJva2Utd2lkdGg9IjUiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIvPjwvc3ZnPgo8cGF0aCBkPSJNMjczIDMwMHYtMTFhMTMgMTMgMCAwIDEgMjYgMHYxMW00MiAwdi0xMWExMyAxMyAwIDAgMSAyNiAwdjExIiBmaWxsPSIjRTNBQzVEIi8+CjxwYXRoIGQ9Ik04OCAzMDVoNDY0IiBzdHJva2U9IiNBMDZCNDQiIHN0cm9rZS13aWR0aD0iOCIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBvcGFjaXR5PSIuNTUiLz4KPC9zdmc+',
+      salon: 'data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA2NDAgMzYwIiByb2xlPSJpbWciIGFyaWEtbGFiZWw9IlNhbG9uIHNob3AgaWxsdXN0cmF0aW9uIj4KPHJlY3Qgd2lkdGg9IjY0MCIgaGVpZ2h0PSIzNjAiIGZpbGw9IiNGOEVFRjQiLz4KPGNpcmNsZSBjeD0iNTIwIiBjeT0iNzIiIHI9IjQyIiBmaWxsPSIjRDg5RkMxIiBvcGFjaXR5PSIuMjQiLz4KPHBhdGggZD0iTTAgMjY4aDY0MHY5MkgweiIgZmlsbD0iI0VFRERFOCIvPgo8cmVjdCB4PSI5NCIgeT0iNjIiIHdpZHRoPSI0NTIiIGhlaWdodD0iMjQyIiByeD0iMjAiIGZpbGw9IiNmZmYiIHN0cm9rZT0iI0VFRERFOCIgc3Ryb2tlLXdpZHRoPSI4Ii8+CjxwYXRoIGQ9Ik0xMjAgODdoNDAwdjQwSDEyMHoiIGZpbGw9IiM4RDU5NzkiLz4KPHBhdGggZD0iTTEyMCAxMjdoNDAwdjMwSDEyMHoiIGZpbGw9IiNEODlGQzEiLz4KPHBhdGggZD0iTTEyMCAxMjdoNTB2MzBoLTUwbTEwMC0zMGg1MHYzMGgtNTBtMTAwLTMwaDUwdjMwaC01MG0xMDAtMzBoNTB2MzBoLTUwIiBmaWxsPSIjZmZmIiBvcGFjaXR5PSIuOCIvPgo8cGF0aCBkPSJNMTI4IDE3NGgxMDR2OTFIMTI4em0yODAgMGgxMDR2OTFINDA4eiIgZmlsbD0iI0Y4RUVGNCIgc3Ryb2tlPSIjRUVEREU4IiBzdHJva2Utd2lkdGg9IjUiLz4KPHBhdGggZD0iTTE0NyAxOTFoNjZtLTY2IDE4aDY2bS02NiAxOGg2Nm0yMTQtMzZoNjZtLTY2IDE4aDY2bS02NiAxOGg2NiIgc3Ryb2tlPSIjOEQ1OTc5IiBzdHJva2Utd2lkdGg9IjciIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgb3BhY2l0eT0iLjYyIi8+CjxyZWN0IHg9IjI1OCIgeT0iMTc0IiB3aWR0aD0iMTI0IiBoZWlnaHQ9IjEyNSIgcng9IjE2IiBmaWxsPSIjRUVEREU4Ii8+CjxjaXJjbGUgY3g9IjMyMCIgY3k9IjIyNCIgcj0iNDgiIGZpbGw9IiM4RDU5NzkiLz4KPHN2ZyB4PSIyNzAiIHk9IjE3NCIgd2lkdGg9IjEwMCIgaGVpZ2h0PSIxMDAiIHZpZXdCb3g9IjAgMCAxMDAgMTAwIj48Y2lyY2xlIGN4PSIyNyIgY3k9IjMwIiByPSIxMCIgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjZmZmIiBzdHJva2Utd2lkdGg9IjYiLz48Y2lyY2xlIGN4PSIyNyIgY3k9IjY4IiByPSIxMCIgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjZmZmIiBzdHJva2Utd2lkdGg9IjYiLz48cGF0aCBkPSJNMzQgMzZsNDcgNDNNMzQgNjJsNDctNDMiIHN0cm9rZT0iI2ZmZiIgc3Ryb2tlLXdpZHRoPSI2IiBzdHJva2UtbGluZWNhcD0icm91bmQiLz48cGF0aCBkPSJNNjUgNTVoMjJ2MzFINjV6IiBmaWxsPSJub25lIiBzdHJva2U9IiM3MTQzNUYiIHN0cm9rZS13aWR0aD0iNCIvPjwvc3ZnPgo8cGF0aCBkPSJNMjczIDMwMHYtMTFhMTMgMTMgMCAwIDEgMjYgMHYxMW00MiAwdi0xMWExMyAxMyAwIDAgMSAyNiAwdjExIiBmaWxsPSIjRDg5RkMxIi8+CjxwYXRoIGQ9Ik04OCAzMDVoNDY0IiBzdHJva2U9IiM4RDU5NzkiIHN0cm9rZS13aWR0aD0iOCIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBvcGFjaXR5PSIuNTUiLz4KPC9zdmc+',
+      mobile: 'data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA2NDAgMzYwIiByb2xlPSJpbWciIGFyaWEtbGFiZWw9Ik1vYmlsZSBzaG9wIGlsbHVzdHJhdGlvbiI+CjxyZWN0IHdpZHRoPSI2NDAiIGhlaWdodD0iMzYwIiBmaWxsPSIjRURGMkZBIi8+CjxjaXJjbGUgY3g9IjUyMCIgY3k9IjcyIiByPSI0MiIgZmlsbD0iI0U1QUQ0RCIgb3BhY2l0eT0iLjI0Ii8+CjxwYXRoIGQ9Ik0wIDI2OGg2NDB2OTJIMHoiIGZpbGw9IiNEQ0U1RjQiLz4KPHJlY3QgeD0iOTQiIHk9IjYyIiB3aWR0aD0iNDUyIiBoZWlnaHQ9IjI0MiIgcng9IjIwIiBmaWxsPSIjZmZmIiBzdHJva2U9IiNEQ0U1RjQiIHN0cm9rZS13aWR0aD0iOCIvPgo8cGF0aCBkPSJNMTIwIDg3aDQwMHY0MEgxMjB6IiBmaWxsPSIjNDk2QjlGIi8+CjxwYXRoIGQ9Ik0xMjAgMTI3aDQwMHYzMEgxMjB6IiBmaWxsPSIjRTVBRDREIi8+CjxwYXRoIGQ9Ik0xMjAgMTI3aDUwdjMwaC01MG0xMDAtMzBoNTB2MzBoLTUwbTEwMC0zMGg1MHYzMGgtNTBtMTAwLTMwaDUwdjMwaC01MCIgZmlsbD0iI2ZmZiIgb3BhY2l0eT0iLjgiLz4KPHBhdGggZD0iTTEyOCAxNzRoMTA0djkxSDEyOHptMjgwIDBoMTA0djkxSDQwOHoiIGZpbGw9IiNFREYyRkEiIHN0cm9rZT0iI0RDRTVGNCIgc3Ryb2tlLXdpZHRoPSI1Ii8+CjxwYXRoIGQ9Ik0xNDcgMTkxaDY2bS02NiAxOGg2Nm0tNjYgMThoNjZtMjE0LTM2aDY2bS02NiAxOGg2Nm0tNjYgMThoNjYiIHN0cm9rZT0iIzQ5NkI5RiIgc3Ryb2tlLXdpZHRoPSI3IiBzdHJva2UtbGluZWNhcD0icm91bmQiIG9wYWNpdHk9Ii42MiIvPgo8cmVjdCB4PSIyNTgiIHk9IjE3NCIgd2lkdGg9IjEyNCIgaGVpZ2h0PSIxMjUiIHJ4PSIxNiIgZmlsbD0iI0RDRTVGNCIvPgo8Y2lyY2xlIGN4PSIzMjAiIGN5PSIyMjQiIHI9IjQ4IiBmaWxsPSIjNDk2QjlGIi8+CjxzdmcgeD0iMjcwIiB5PSIxNzQiIHdpZHRoPSIxMDAiIGhlaWdodD0iMTAwIiB2aWV3Qm94PSIwIDAgMTAwIDEwMCI+PHJlY3QgeD0iMzAiIHk9IjEyIiB3aWR0aD0iNDAiIGhlaWdodD0iNzYiIHJ4PSI4IiBmaWxsPSIjZmZmIiBzdHJva2U9IiMzNDRENzgiIHN0cm9rZS13aWR0aD0iNSIvPjxwYXRoIGQ9Ik00MiAyMWgxNk00NCA3N2gxMiIgc3Ryb2tlPSIjMzQ0RDc4IiBzdHJva2Utd2lkdGg9IjQiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIvPjxjaXJjbGUgY3g9IjUwIiBjeT0iNDgiIHI9IjEyIiBmaWxsPSIjOEZDMUQ4Ii8+PHBhdGggZD0iTTY5IDM1bDE0IDE0LTkgOS0xNC0xNHoiIGZpbGw9IiNFN0I2NEIiIHN0cm9rZT0iIzM0NEQ3OCIgc3Ryb2tlLXdpZHRoPSIzIi8+PC9zdmc+CjxwYXRoIGQ9Ik0yNzMgMzAwdi0xMWExMyAxMyAwIDAgMSAyNiAwdjExbTQyIDB2LTExYTEzIDEzIDAgMCAxIDI2IDB2MTEiIGZpbGw9IiNFNUFENEQiLz4KPHBhdGggZD0iTTg4IDMwNWg0NjQiIHN0cm9rZT0iIzQ5NkI5RiIgc3Ryb2tlLXdpZHRoPSI4IiBzdHJva2UtbGluZWNhcD0icm91bmQiIG9wYWNpdHk9Ii41NSIvPgo8L3N2Zz4=',
+      fashion: 'data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA2NDAgMzYwIiByb2xlPSJpbWciIGFyaWEtbGFiZWw9IkZhc2hpb24gc2hvcCBpbGx1c3RyYXRpb24iPgo8cmVjdCB3aWR0aD0iNjQwIiBoZWlnaHQ9IjM2MCIgZmlsbD0iI0Y3RjBFOCIvPgo8Y2lyY2xlIGN4PSI1MjAiIGN5PSI3MiIgcj0iNDIiIGZpbGw9IiNEOEFBNjEiIG9wYWNpdHk9Ii4yNCIvPgo8cGF0aCBkPSJNMCAyNjhoNjQwdjkySDB6IiBmaWxsPSIjRUJERENCIi8+CjxyZWN0IHg9Ijk0IiB5PSI2MiIgd2lkdGg9IjQ1MiIgaGVpZ2h0PSIyNDIiIHJ4PSIyMCIgZmlsbD0iI2ZmZiIgc3Ryb2tlPSIjRUJERENCIiBzdHJva2Utd2lkdGg9IjgiLz4KPHBhdGggZD0iTTEyMCA4N2g0MDB2NDBIMTIweiIgZmlsbD0iIzgwNjI0NiIvPgo8cGF0aCBkPSJNMTIwIDEyN2g0MDB2MzBIMTIweiIgZmlsbD0iI0Q4QUE2MSIvPgo8cGF0aCBkPSJNMTIwIDEyN2g1MHYzMGgtNTBtMTAwLTMwaDUwdjMwaC01MG0xMDAtMzBoNTB2MzBoLTUwbTEwMC0zMGg1MHYzMGgtNTAiIGZpbGw9IiNmZmYiIG9wYWNpdHk9Ii44Ii8+CjxwYXRoIGQ9Ik0xMjggMTc0aDEwNHY5MUgxMjh6bTI4MCAwaDEwNHY5MUg0MDh6IiBmaWxsPSIjRjdGMEU4IiBzdHJva2U9IiNFQkREQ0IiIHN0cm9rZS13aWR0aD0iNSIvPgo8cGF0aCBkPSJNMTQ3IDE5MWg2Nm0tNjYgMThoNjZtLTY2IDE4aDY2bTIxNC0zNmg2Nm0tNjYgMThoNjZtLTY2IDE4aDY2IiBzdHJva2U9IiM4MDYyNDYiIHN0cm9rZS13aWR0aD0iNyIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBvcGFjaXR5PSIuNjIiLz4KPHJlY3QgeD0iMjU4IiB5PSIxNzQiIHdpZHRoPSIxMjQiIGhlaWdodD0iMTI1IiByeD0iMTYiIGZpbGw9IiNFQkREQ0IiLz4KPGNpcmNsZSBjeD0iMzIwIiBjeT0iMjI0IiByPSI0OCIgZmlsbD0iIzgwNjI0NiIvPgo8c3ZnIHg9IjI3MCIgeT0iMTc0IiB3aWR0aD0iMTAwIiBoZWlnaHQ9IjEwMCIgdmlld0JveD0iMCAwIDEwMCAxMDAiPjxwYXRoIGQ9Ik0zNyAxOWwxMyA4IDEzLTggMTggMTQtMTEgMTMtOC03djQ3SDM4VjM5bC04IDctMTEtMTN6IiBmaWxsPSIjZmZmIiBzdHJva2U9IiM2MjRCMzciIHN0cm9rZS13aWR0aD0iNCIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIvPjxwYXRoIGQ9Ik00MiAyMGMwIDExIDE2IDExIDE2IDAiIGZpbGw9Im5vbmUiIHN0cm9rZT0iIzYyNEIzNyIgc3Ryb2tlLXdpZHRoPSI0Ii8+PC9zdmc+CjxwYXRoIGQ9Ik0yNzMgMzAwdi0xMWExMyAxMyAwIDAgMSAyNiAwdjExbTQyIDB2LTExYTEzIDEzIDAgMCAxIDI2IDB2MTEiIGZpbGw9IiNEOEFBNjEiLz4KPHBhdGggZD0iTTg4IDMwNWg0NjQiIHN0cm9rZT0iIzgwNjI0NiIgc3Ryb2tlLXdpZHRoPSI4IiBzdHJva2UtbGluZWNhcD0icm91bmQiIG9wYWNpdHk9Ii41NSIvPgo8L3N2Zz4=',
+      restaurant: 'data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA2NDAgMzYwIiByb2xlPSJpbWciIGFyaWEtbGFiZWw9IlJlc3RhdXJhbnQgc2hvcCBpbGx1c3RyYXRpb24iPgo8cmVjdCB3aWR0aD0iNjQwIiBoZWlnaHQ9IjM2MCIgZmlsbD0iI0ZCRjFFNyIvPgo8Y2lyY2xlIGN4PSI1MjAiIGN5PSI3MiIgcj0iNDIiIGZpbGw9IiNFMEE5NTEiIG9wYWNpdHk9Ii4yNCIvPgo8cGF0aCBkPSJNMCAyNjhoNjQwdjkySDB6IiBmaWxsPSIjRjBERkNBIi8+CjxyZWN0IHg9Ijk0IiB5PSI2MiIgd2lkdGg9IjQ1MiIgaGVpZ2h0PSIyNDIiIHJ4PSIyMCIgZmlsbD0iI2ZmZiIgc3Ryb2tlPSIjRjBERkNBIiBzdHJva2Utd2lkdGg9IjgiLz4KPHBhdGggZD0iTTEyMCA4N2g0MDB2NDBIMTIweiIgZmlsbD0iIzlBNjMzRiIvPgo8cGF0aCBkPSJNMTIwIDEyN2g0MDB2MzBIMTIweiIgZmlsbD0iI0UwQTk1MSIvPgo8cGF0aCBkPSJNMTIwIDEyN2g1MHYzMGgtNTBtMTAwLTMwaDUwdjMwaC01MG0xMDAtMzBoNTB2MzBoLTUwbTEwMC0zMGg1MHYzMGgtNTAiIGZpbGw9IiNmZmYiIG9wYWNpdHk9Ii44Ii8+CjxwYXRoIGQ9Ik0xMjggMTc0aDEwNHY5MUgxMjh6bTI4MCAwaDEwNHY5MUg0MDh6IiBmaWxsPSIjRkJGMUU3IiBzdHJva2U9IiNGMERGQ0EiIHN0cm9rZS13aWR0aD0iNSIvPgo8cGF0aCBkPSJNMTQ3IDE5MWg2Nm0tNjYgMThoNjZtLTY2IDE4aDY2bTIxNC0zNmg2Nm0tNjYgMThoNjZtLTY2IDE4aDY2IiBzdHJva2U9IiM5QTYzM0YiIHN0cm9rZS13aWR0aD0iNyIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBvcGFjaXR5PSIuNjIiLz4KPHJlY3QgeD0iMjU4IiB5PSIxNzQiIHdpZHRoPSIxMjQiIGhlaWdodD0iMTI1IiByeD0iMTYiIGZpbGw9IiNGMERGQ0EiLz4KPGNpcmNsZSBjeD0iMzIwIiBjeT0iMjI0IiByPSI0OCIgZmlsbD0iIzlBNjMzRiIvPgo8c3ZnIHg9IjI3MCIgeT0iMTc0IiB3aWR0aD0iMTAwIiBoZWlnaHQ9IjEwMCIgdmlld0JveD0iMCAwIDEwMCAxMDAiPjxwYXRoIGQ9Ik0xNyA1Mmg2NmMtMiAyMC0xNCAzMS0zMyAzMVMxOSA3MiAxNyA1MnoiIGZpbGw9IiNmZmYiIHN0cm9rZT0iIzcxNEEzMiIgc3Ryb2tlLXdpZHRoPSI0Ii8+PHBhdGggZD0iTTI5IDUxYzUtMTAgMTItMTUgMjEtMTVzMTYgNSAyMSAxNSIgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjRDk5NjQ1IiBzdHJva2Utd2lkdGg9IjUiLz48cGF0aCBkPSJNMjAgMjB2MjVtLTctMjV2MTVtMTQtMTV2MTVtNDktMTV2NjJtMC02MmM5IDkgOSAyMCAwIDI3IiBmaWxsPSJub25lIiBzdHJva2U9IiM3MTRBMzIiIHN0cm9rZS13aWR0aD0iNCIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIi8+PC9zdmc+CjxwYXRoIGQ9Ik0yNzMgMzAwdi0xMWExMyAxMyAwIDAgMSAyNiAwdjExbTQyIDB2LTExYTEzIDEzIDAgMCAxIDI2IDB2MTEiIGZpbGw9IiNFMEE5NTEiLz4KPHBhdGggZD0iTTg4IDMwNWg0NjQiIHN0cm9rZT0iIzlBNjMzRiIgc3Ryb2tlLXdpZHRoPSI4IiBzdHJva2UtbGluZWNhcD0icm91bmQiIG9wYWNpdHk9Ii41NSIvPgo8L3N2Zz4=',
+      fitness: 'data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA2NDAgMzYwIiByb2xlPSJpbWciIGFyaWEtbGFiZWw9IkZpdG5lc3Mgc2hvcCBpbGx1c3RyYXRpb24iPgo8cmVjdCB3aWR0aD0iNjQwIiBoZWlnaHQ9IjM2MCIgZmlsbD0iI0VFRjRGMCIvPgo8Y2lyY2xlIGN4PSI1MjAiIGN5PSI3MiIgcj0iNDIiIGZpbGw9IiNFMUIxNEIiIG9wYWNpdHk9Ii4yNCIvPgo8cGF0aCBkPSJNMCAyNjhoNjQwdjkySDB6IiBmaWxsPSIjRDlFOERFIi8+CjxyZWN0IHg9Ijk0IiB5PSI2MiIgd2lkdGg9IjQ1MiIgaGVpZ2h0PSIyNDIiIHJ4PSIyMCIgZmlsbD0iI2ZmZiIgc3Ryb2tlPSIjRDlFOERFIiBzdHJva2Utd2lkdGg9IjgiLz4KPHBhdGggZD0iTTEyMCA4N2g0MDB2NDBIMTIweiIgZmlsbD0iIzQ3NzY1QSIvPgo8cGF0aCBkPSJNMTIwIDEyN2g0MDB2MzBIMTIweiIgZmlsbD0iI0UxQjE0QiIvPgo8cGF0aCBkPSJNMTIwIDEyN2g1MHYzMGgtNTBtMTAwLTMwaDUwdjMwaC01MG0xMDAtMzBoNTB2MzBoLTUwbTEwMC0zMGg1MHYzMGgtNTAiIGZpbGw9IiNmZmYiIG9wYWNpdHk9Ii44Ii8+CjxwYXRoIGQ9Ik0xMjggMTc0aDEwNHY5MUgxMjh6bTI4MCAwaDEwNHY5MUg0MDh6IiBmaWxsPSIjRUVGNEYwIiBzdHJva2U9IiNEOUU4REUiIHN0cm9rZS13aWR0aD0iNSIvPgo8cGF0aCBkPSJNMTQ3IDE5MWg2Nm0tNjYgMThoNjZtLTY2IDE4aDY2bTIxNC0zNmg2Nm0tNjYgMThoNjZtLTY2IDE4aDY2IiBzdHJva2U9IiM0Nzc2NUEiIHN0cm9rZS13aWR0aD0iNyIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBvcGFjaXR5PSIuNjIiLz4KPHJlY3QgeD0iMjU4IiB5PSIxNzQiIHdpZHRoPSIxMjQiIGhlaWdodD0iMTI1IiByeD0iMTYiIGZpbGw9IiNEOUU4REUiLz4KPGNpcmNsZSBjeD0iMzIwIiBjeT0iMjI0IiByPSI0OCIgZmlsbD0iIzQ3NzY1QSIvPgo8c3ZnIHg9IjI3MCIgeT0iMTc0IiB3aWR0aD0iMTAwIiBoZWlnaHQ9IjEwMCIgdmlld0JveD0iMCAwIDEwMCAxMDAiPjxwYXRoIGQ9Ik0xOCAzN3YyNm0xMC0zNHY0Mm00NC00MnY0Mm0xMC0zNHYyNk0yOCA1MGg0NCIgc3Ryb2tlPSIjZmZmIiBzdHJva2Utd2lkdGg9IjgiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIvPjwvc3ZnPgo8cGF0aCBkPSJNMjczIDMwMHYtMTFhMTMgMTMgMCAwIDEgMjYgMHYxMW00MiAwdi0xMWExMyAxMyAwIDAgMSAyNiAwdjExIiBmaWxsPSIjRTFCMTRCIi8+CjxwYXRoIGQ9Ik04OCAzMDVoNDY0IiBzdHJva2U9IiM0Nzc2NUEiIHN0cm9rZS13aWR0aD0iOCIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBvcGFjaXR5PSIuNTUiLz4KPC9zdmc+',
+      stationery: 'data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA2NDAgMzYwIiByb2xlPSJpbWciIGFyaWEtbGFiZWw9IlN0YXRpb25lcnkgc2hvcCBpbGx1c3RyYXRpb24iPgo8cmVjdCB3aWR0aD0iNjQwIiBoZWlnaHQ9IjM2MCIgZmlsbD0iI0YwRjJGQSIvPgo8Y2lyY2xlIGN4PSI1MjAiIGN5PSI3MiIgcj0iNDIiIGZpbGw9IiNFNkFENEYiIG9wYWNpdHk9Ii4yNCIvPgo8cGF0aCBkPSJNMCAyNjhoNjQwdjkySDB6IiBmaWxsPSIjREVFM0Y0Ii8+CjxyZWN0IHg9Ijk0IiB5PSI2MiIgd2lkdGg9IjQ1MiIgaGVpZ2h0PSIyNDIiIHJ4PSIyMCIgZmlsbD0iI2ZmZiIgc3Ryb2tlPSIjREVFM0Y0IiBzdHJva2Utd2lkdGg9IjgiLz4KPHBhdGggZD0iTTEyMCA4N2g0MDB2NDBIMTIweiIgZmlsbD0iIzU4NkQ5QSIvPgo8cGF0aCBkPSJNMTIwIDEyN2g0MDB2MzBIMTIweiIgZmlsbD0iI0U2QUQ0RiIvPgo8cGF0aCBkPSJNMTIwIDEyN2g1MHYzMGgtNTBtMTAwLTMwaDUwdjMwaC01MG0xMDAtMzBoNTB2MzBoLTUwbTEwMC0zMGg1MHYzMGgtNTAiIGZpbGw9IiNmZmYiIG9wYWNpdHk9Ii44Ii8+CjxwYXRoIGQ9Ik0xMjggMTc0aDEwNHY5MUgxMjh6bTI4MCAwaDEwNHY5MUg0MDh6IiBmaWxsPSIjRjBGMkZBIiBzdHJva2U9IiNERUUzRjQiIHN0cm9rZS13aWR0aD0iNSIvPgo8cGF0aCBkPSJNMTQ3IDE5MWg2Nm0tNjYgMThoNjZtLTY2IDE4aDY2bTIxNC0zNmg2Nm0tNjYgMThoNjZtLTY2IDE4aDY2IiBzdHJva2U9IiM1ODZEOUEiIHN0cm9rZS13aWR0aD0iNyIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBvcGFjaXR5PSIuNjIiLz4KPHJlY3QgeD0iMjU4IiB5PSIxNzQiIHdpZHRoPSIxMjQiIGhlaWdodD0iMTI1IiByeD0iMTYiIGZpbGw9IiNERUUzRjQiLz4KPGNpcmNsZSBjeD0iMzIwIiBjeT0iMjI0IiByPSI0OCIgZmlsbD0iIzU4NkQ5QSIvPgo8c3ZnIHg9IjI3MCIgeT0iMTc0IiB3aWR0aD0iMTAwIiBoZWlnaHQ9IjEwMCIgdmlld0JveD0iMCAwIDEwMCAxMDAiPjxwYXRoIGQ9Ik0xOCAyMmgzMGM3IDAgMTIgNSAxMiAxMnY0N2MwLTctNS0xMi0xMi0xMkgxOHpNODIgMjJINTJjLTcgMC0xMiA1LTEyIDEydjQ3YzAtNyA1LTEyIDEyLTEyaDMweiIgZmlsbD0iI2ZmZiIgc3Ryb2tlPSIjNDM1NzdFIiBzdHJva2Utd2lkdGg9IjQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiLz48cGF0aCBkPSJNMjYgMzdoMTZtLTE2IDEwaDE2bTE4LTEwaDE0bS0xNCAxMGgxNCIgc3Ryb2tlPSIjOEFBNkM5IiBzdHJva2Utd2lkdGg9IjQiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIvPjwvc3ZnPgo8cGF0aCBkPSJNMjczIDMwMHYtMTFhMTMgMTMgMCAwIDEgMjYgMHYxMW00MiAwdi0xMWExMyAxMyAwIDAgMSAyNiAwdjExIiBmaWxsPSIjRTZBRDRGIi8+CjxwYXRoIGQ9Ik04OCAzMDVoNDY0IiBzdHJva2U9IiM1ODZEOUEiIHN0cm9rZS13aWR0aD0iOCIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBvcGFjaXR5PSIuNTUiLz4KPC9zdmc+',
+      hardware: 'data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA2NDAgMzYwIiByb2xlPSJpbWciIGFyaWEtbGFiZWw9IkhhcmR3YXJlIHNob3AgaWxsdXN0cmF0aW9uIj4KPHJlY3Qgd2lkdGg9IjY0MCIgaGVpZ2h0PSIzNjAiIGZpbGw9IiNGMkYzRjEiLz4KPGNpcmNsZSBjeD0iNTIwIiBjeT0iNzIiIHI9IjQyIiBmaWxsPSIjRDk5RTRBIiBvcGFjaXR5PSIuMjQiLz4KPHBhdGggZD0iTTAgMjY4aDY0MHY5MkgweiIgZmlsbD0iI0UwRTNEQyIvPgo8cmVjdCB4PSI5NCIgeT0iNjIiIHdpZHRoPSI0NTIiIGhlaWdodD0iMjQyIiByeD0iMjAiIGZpbGw9IiNmZmYiIHN0cm9rZT0iI0UwRTNEQyIgc3Ryb2tlLXdpZHRoPSI4Ii8+CjxwYXRoIGQ9Ik0xMjAgODdoNDAwdjQwSDEyMHoiIGZpbGw9IiM2NjcwNUUiLz4KPHBhdGggZD0iTTEyMCAxMjdoNDAwdjMwSDEyMHoiIGZpbGw9IiNEOTlFNEEiLz4KPHBhdGggZD0iTTEyMCAxMjdoNTB2MzBoLTUwbTEwMC0zMGg1MHYzMGgtNTBtMTAwLTMwaDUwdjMwaC01MG0xMDAtMzBoNTB2MzBoLTUwIiBmaWxsPSIjZmZmIiBvcGFjaXR5PSIuOCIvPgo8cGF0aCBkPSJNMTI4IDE3NGgxMDR2OTFIMTI4em0yODAgMGgxMDR2OTFINDA4eiIgZmlsbD0iI0YyRjNGMSIgc3Ryb2tlPSIjRTBFM0RDIiBzdHJva2Utd2lkdGg9IjUiLz4KPHBhdGggZD0iTTE0NyAxOTFoNjZtLTY2IDE4aDY2bS02NiAxOGg2Nm0yMTQtMzZoNjZtLTY2IDE4aDY2bS02NiAxOGg2NiIgc3Ryb2tlPSIjNjY3MDVFIiBzdHJva2Utd2lkdGg9IjciIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgb3BhY2l0eT0iLjYyIi8+CjxyZWN0IHg9IjI1OCIgeT0iMTc0IiB3aWR0aD0iMTI0IiBoZWlnaHQ9IjEyNSIgcng9IjE2IiBmaWxsPSIjRTBFM0RDIi8+CjxjaXJjbGUgY3g9IjMyMCIgY3k9IjIyNCIgcj0iNDgiIGZpbGw9IiM2NjcwNUUiLz4KPHN2ZyB4PSIyNzAiIHk9IjE3NCIgd2lkdGg9IjEwMCIgaGVpZ2h0PSIxMDAiIHZpZXdCb3g9IjAgMCAxMDAgMTAwIj48cGF0aCBkPSJNMjUgMThsMTYgMTYtOSA5LTE2LTE2IDMtOHpNMzYgMzdsMjUgMjVtLTktMzRsLTcgN20tNyA3bC03IDciIHN0cm9rZT0iI2ZmZiIgc3Ryb2tlLXdpZHRoPSI3IiBzdHJva2UtbGluZWNhcD0icm91bmQiLz48cGF0aCBkPSJNNTcgNjdsMjAtMjAgMTAgMTAtMjAgMjBjLTYgNi0xNi00LTEwLTEweiIgZmlsbD0iI0U2QjA1MiIgc3Ryb2tlPSIjNEY1OTRBIiBzdHJva2Utd2lkdGg9IjQiLz48L3N2Zz4KPHBhdGggZD0iTTI3MyAzMDB2LTExYTEzIDEzIDAgMCAxIDI2IDB2MTFtNDIgMHYtMTFhMTMgMTMgMCAwIDEgMjYgMHYxMSIgZmlsbD0iI0Q5OUU0QSIvPgo8cGF0aCBkPSJNODggMzA1aDQ2NCIgc3Ryb2tlPSIjNjY3MDVFIiBzdHJva2Utd2lkdGg9IjgiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgb3BhY2l0eT0iLjU1Ii8+Cjwvc3ZnPg==',
+      pets: 'data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA2NDAgMzYwIiByb2xlPSJpbWciIGFyaWEtbGFiZWw9IlBldHMgc2hvcCBpbGx1c3RyYXRpb24iPgo8cmVjdCB3aWR0aD0iNjQwIiBoZWlnaHQ9IjM2MCIgZmlsbD0iI0YyRjdFQyIvPgo8Y2lyY2xlIGN4PSI1MjAiIGN5PSI3MiIgcj0iNDIiIGZpbGw9IiNEQ0E3NUMiIG9wYWNpdHk9Ii4yNCIvPgo8cGF0aCBkPSJNMCAyNjhoNjQwdjkySDB6IiBmaWxsPSIjRTBFQkQzIi8+CjxyZWN0IHg9Ijk0IiB5PSI2MiIgd2lkdGg9IjQ1MiIgaGVpZ2h0PSIyNDIiIHJ4PSIyMCIgZmlsbD0iI2ZmZiIgc3Ryb2tlPSIjRTBFQkQzIiBzdHJva2Utd2lkdGg9IjgiLz4KPHBhdGggZD0iTTEyMCA4N2g0MDB2NDBIMTIweiIgZmlsbD0iIzY3ODY0QyIvPgo8cGF0aCBkPSJNMTIwIDEyN2g0MDB2MzBIMTIweiIgZmlsbD0iI0RDQTc1QyIvPgo8cGF0aCBkPSJNMTIwIDEyN2g1MHYzMGgtNTBtMTAwLTMwaDUwdjMwaC01MG0xMDAtMzBoNTB2MzBoLTUwbTEwMC0zMGg1MHYzMGgtNTAiIGZpbGw9IiNmZmYiIG9wYWNpdHk9Ii44Ii8+CjxwYXRoIGQ9Ik0xMjggMTc0aDEwNHY5MUgxMjh6bTI4MCAwaDEwNHY5MUg0MDh6IiBmaWxsPSIjRjJGN0VDIiBzdHJva2U9IiNFMEVCRDMiIHN0cm9rZS13aWR0aD0iNSIvPgo8cGF0aCBkPSJNMTQ3IDE5MWg2Nm0tNjYgMThoNjZtLTY2IDE4aDY2bTIxNC0zNmg2Nm0tNjYgMThoNjZtLTY2IDE4aDY2IiBzdHJva2U9IiM2Nzg2NEMiIHN0cm9rZS13aWR0aD0iNyIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBvcGFjaXR5PSIuNjIiLz4KPHJlY3QgeD0iMjU4IiB5PSIxNzQiIHdpZHRoPSIxMjQiIGhlaWdodD0iMTI1IiByeD0iMTYiIGZpbGw9IiNFMEVCRDMiLz4KPGNpcmNsZSBjeD0iMzIwIiBjeT0iMjI0IiByPSI0OCIgZmlsbD0iIzY3ODY0QyIvPgo8c3ZnIHg9IjI3MCIgeT0iMTc0IiB3aWR0aD0iMTAwIiBoZWlnaHQ9IjEwMCIgdmlld0JveD0iMCAwIDEwMCAxMDAiPjxwYXRoIGQ9Ik01MCA3N2MtMTQgMC0yNS04LTI1LTIwIDAtOSA3LTE2IDE2LTE2IDUgMCA4IDQgOSA4IDItNCA1LTggMTAtOCA5IDAgMTYgNyAxNiAxNiAwIDEyLTEyIDIwLTI2IDIweiIgZmlsbD0iI2ZmZiIvPjxlbGxpcHNlIGN4PSIyNSIgY3k9IjMxIiByeD0iOCIgcnk9IjExIiBmaWxsPSIjZmZmIiB0cmFuc2Zvcm09InJvdGF0ZSgtMjUgMjUgMzEpIi8+PGVsbGlwc2UgY3g9IjQzIiBjeT0iMjIiIHJ4PSI4IiByeT0iMTEiIGZpbGw9IiNmZmYiIHRyYW5zZm9ybT0icm90YXRlKC04IDQzIDIyKSIvPjxlbGxpcHNlIGN4PSI2MiIgY3k9IjIzIiByeD0iOCIgcnk9IjExIiBmaWxsPSIjZmZmIiB0cmFuc2Zvcm09InJvdGF0ZSgxMiA2MiAyMykiLz48ZWxsaXBzZSBjeD0iNzgiIGN5PSIzNCIgcng9IjgiIHJ5PSIxMSIgZmlsbD0iI2ZmZiIgdHJhbnNmb3JtPSJyb3RhdGUoMjggNzggMzQpIi8+PC9zdmc+CjxwYXRoIGQ9Ik0yNzMgMzAwdi0xMWExMyAxMyAwIDAgMSAyNiAwdjExbTQyIDB2LTExYTEzIDEzIDAgMCAxIDI2IDB2MTEiIGZpbGw9IiNEQ0E3NUMiLz4KPHBhdGggZD0iTTg4IDMwNWg0NjQiIHN0cm9rZT0iIzY3ODY0QyIgc3Ryb2tlLXdpZHRoPSI4IiBzdHJva2UtbGluZWNhcD0icm91bmQiIG9wYWNpdHk9Ii41NSIvPgo8L3N2Zz4=',
+    };
+
+    // Original category-specific SVG fallback illustrations; no external image dependencies.
+    // Original inline vector fallbacks: no third-party stock imagery, external URLs, or random image selection.
+    function getCategoryFallbackImage(category = '') {
+      const key = String(category || '').toLowerCase();
+      const photoRoutes = [
+        [/kirana|grocery|grocer|provision|supermarket|general store|convenience/, 'kirana'],
+        [/pharmacy|medical|medicine|chemist|health|clinic/, 'pharmacy'],
+        [/dairy|milk|paneer|curd/, 'dairy'],
+        [/bakery|sweet|cake|pastry|confection/, 'bakery'],
+        [/salon|parlor|parlour|barber|beauty/, 'salon'],
+        [/mobile|electronics|electronic|phone repair|gadget|accessor/, 'mobile'],
+        [/tailor|boutique|fashion|clothing|garment|apparel|textile/, 'fashion'],
+        [/restaurant|food|cafe|café|dining|thali|hotel/, 'restaurant'],
+        [/gym|fitness|sports|workout/, 'fitness'],
+        [/stationery|bookshop|book store|books|school supply|office supply/, 'stationery'],
+        [/hardware|plumbing|paint|building material|home improvement/, 'hardware'],
+        [/pet|veterinary|animal/, 'pets']
+      ];
+      const matchedPhoto = photoRoutes.find(([pattern]) => pattern.test(key));
+      if (matchedPhoto) return SHOP_CATEGORY_FALLBACK_PHOTOS[matchedPhoto[1]];
+      let palette = { bg: '#EAF3F8', ground: '#D9E9F1', roof: '#315A72', accent: '#E9B84C', icon: 'shop' };
+      if (/kirana|grocery|grocer|provision|supermarket/.test(key)) palette = { bg: '#EFF7E8', ground: '#DDEECC', roof: '#477A39', accent: '#F0B84B', icon: 'grocery' };
+      else if (/salon|parlor|parlour|barber|beauty/.test(key)) palette = { bg: '#F8EEF4', ground: '#EEDDE8', roof: '#8C5475', accent: '#D9A2C0', icon: 'salon' };
+      else if (/pharmacy|medical|medicine|chemist|health|clinic/.test(key)) palette = { bg: '#EAF5F3', ground: '#D7ECE7', roof: '#28766E', accent: '#65B9A7', icon: 'medical' };
+      else if (/tailor|boutique|fashion|clothing|garment|apparel/.test(key)) palette = { bg: '#F6F0E8', ground: '#EDE1D1', roof: '#765B43', accent: '#D7A95D', icon: 'fashion' };
+      else if (/bakery|sweet|dairy|food|restaurant|cafe|cake/.test(key)) palette = { bg: '#FBF1E5', ground: '#F1E2CC', roof: '#98613D', accent: '#E5AC59', icon: 'bakery' };
+      const icons = {
+        shop: '<path d="M290 119h60v60h-60z" fill="#fff"/><path d="M305 165l15-32 15 32z" fill="PALETTE"/>',
+        grocery: '<path d="M286 137h68l-8 43h-52z" fill="#fff" stroke="PALETTE" stroke-width="5"/><path d="M300 136c-3-23 15-31 20-10 6-24 26-16 19 10" fill="#81B968" stroke="#477A39" stroke-width="4"/><circle cx="307" cy="151" r="7" fill="#E68D58"/><circle cx="333" cy="154" r="8" fill="#E9C64C"/>',
+        salon: '<circle cx="301" cy="139" r="10" fill="none" stroke="#fff" stroke-width="6"/><circle cx="337" cy="139" r="10" fill="none" stroke="#fff" stroke-width="6"/><path d="M308 146l28 30m-28-30l28-30" stroke="#fff" stroke-width="6" stroke-linecap="round"/><path d="M300 174h40" stroke="PALETTE" stroke-width="5"/>',
+        medical: '<path d="M304 125h32v17h17v32h-17v17h-32v-17h-17v-32h17z" fill="#fff"/>',
+        fashion: '<path d="M302 124l18 10 18-10 17 18-13 12-8-8v41h-28v-41l-8 8-13-12z" fill="#fff" stroke="PALETTE" stroke-width="4" stroke-linejoin="round"/>',
+        bakery: '<path d="M288 160c0-17 13-27 32-27s32 10 32 27v15h-64z" fill="#fff" stroke="PALETTE" stroke-width="4"/><path d="M307 140l-7 12m23-13-7 13m22-9-7 11" stroke="#D59B55" stroke-width="4" stroke-linecap="round"/>'
+      };
+      const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 360"><rect width="640" height="360" fill="${palette.bg}"/><path d="M0 254h640v106H0z" fill="${palette.ground}"/><circle cx="520" cy="78" r="32" fill="${palette.accent}" opacity=".55"/><path d="M158 149l34-65h256l34 65z" fill="${palette.roof}"/><path d="M165 149h310v55H165z" fill="${palette.accent}"/><path d="M165 149h52v55h-52m104-55h52v55h-52m104-55h52v55h-52" fill="#fff" opacity=".82"/><path d="M174 204h292v130H174z" fill="#fff" stroke="${palette.ground}" stroke-width="8"/><path d="M203 231h68v103h-68zm166 0h76v103h-76z" fill="${palette.bg}" stroke="${palette.ground}" stroke-width="4"/><path d="M283 231h74v103h-74z" fill="${palette.ground}"/><path d="M299 334v-53a21 21 0 0 1 42 0v53" fill="${palette.roof}" opacity=".82"/>${icons[palette.icon].replaceAll('PALETTE', palette.roof)}<path d="M230 149v55m180-55v55" stroke="#fff" stroke-width="4" opacity=".6"/></svg>`;
+      return `data:image/svg+xml;charset=UTF-8,${encodeURIComponent(svg)}`;
+    }
 
     function syncAllLocationLabels(text) {
       const mainLoc = document.getElementById('headerLocationText');
@@ -2018,7 +2097,7 @@
       indicatorText.textContent = 'दुकानें अपडेट हो रही हैं...';
       try {
         await Promise.all([
-          fetchLiveMerchantsFromSupabase(true),
+          fetchLiveMerchantsFromSupabase(true, true),
           new Promise(resolve => setTimeout(resolve, 1500))
         ]);
       } finally {
@@ -2290,12 +2369,14 @@
       loadLocalUserStats();
       updateAllStoreCardsStepsUI();
       await fetchLiveMerchantsFromSupabase();
+      startCatalogRealtimeSync();
       renderHomeStoreResults();
 
       if (userStepsData.unlockedHighDiscount) activateHighDiscountZoneUIMode();
 
       initInfiniteScrollLogic();
       initStoreCardsInfiniteScroll();
+      initBottomCatalogRefresh();
       initPullToRefresh();
       initPopupSlideToClose();
     });
@@ -2782,26 +2863,48 @@
       return media?.created_at || media?.uploaded_at || media?.createdAt || media?.timestamp || '';
     }
 
+    function getMerchantProfilePhotoUrl(store) {
+      const candidates = [store?.profile_image_url, store?.profile_image, store?.image_url, store?.display_image];
+      for (const candidate of candidates) {
+        const url = String(candidate == null ? '' : candidate).trim();
+        if (url && !/^(null|undefined|none)$/i.test(url)) return url;
+      }
+      return '';
+    }
+
     // =========================================
     // FETCH MERCHANTS, POSTS, REELS FROM SUPABASE
     // =========================================
-    async function fetchLiveMerchantsFromSupabase(isSilent = false) {
+    async function fetchLiveMerchantsFromSupabase(isSilent = false, forceRefresh = false) {
       const container = document.getElementById('dynamicStoresContainer');
       if (!isSilent) {
         try { const lt = document.getElementById('loadingStoresText'); if (lt) lt.innerText = "डेटाबेस से लाइव दुकानें लोड हो रही हैं..."; } catch(e){}
       }
 
       try {
-        const catalog = await getSupabaseCatalog(Boolean(isSilent));
-        const allStores = (catalog.merchants || []).map(store => ({
-          ...store,
-          store_name: String(store.shop_name || store.store_name || store.name || '').trim(),
-          status: store.is_open_today === false ? 'closed' : 'open',
-          display_image: store.profile_image_url || store.image_url || store.display_image || '',
-          image_url: store.profile_image_url || store.image_url || '',
-          offer_details: { discount: store.offer_text || store.offer_details?.discount || '', conditions: store.description || store.offer_details?.conditions || '' },
-          location: store.address || store.location || ''
-        })).filter(store => store.id != null && store.store_name);
+        const catalog = await getSupabaseCatalog(Boolean(forceRefresh));
+        const merchantById = new Map();
+        (catalog.merchants || []).forEach((store, index) => {
+          const id = store?.id == null ? '' : String(store.id).trim().toLowerCase();
+          const name = String(store?.shop_name || store?.store_name || store?.name || '').trim();
+          if (!id || !name) return;
+          const normalized = {
+            ...store,
+            id,
+            store_name: name,
+            category: String(store.category || '').trim(),
+            phone: String(store.phone || store.mobile || '').trim(),
+            status: store.is_open_today === false ? 'closed' : 'open',
+            display_image: getMerchantProfilePhotoUrl(store),
+            image_url: getMerchantProfilePhotoUrl(store),
+            offer_details: { ...(store.offer_details || {}), discount: String(store.offer_text || store.offer_details?.discount || '').trim(), conditions: String(store.description || store.offer_details?.conditions || '').trim() },
+            location: String(store.address || store.location || '').trim(),
+            _catalogOrder: index
+          };
+          if (!merchantById.has(id)) merchantById.set(id, normalized);
+          else merchantById.set(id, { ...merchantById.get(id), ...normalized });
+        });
+        const allStores = Array.from(merchantById.values()).filter(store => Boolean(getMerchantProfilePhotoUrl(store)));
         const normalizedReels = (catalog.reels || []).map(reel => ({ ...reel, video_url: reel.reel_url || reel.video_url || '' }));
         const normalizedPosts = (catalog.posts || []).map(post => ({ ...post, image_url: post.post_image_url || post.image_url || '' }));
         const postsByMerchantId = createPostsLookupMap(normalizedPosts);
@@ -2816,7 +2919,7 @@
         });
         searchableSupabaseStores = allStores.map((store, index) => ({
           ...store,
-          display_image: (store.profile_image_url && String(store.profile_image_url).trim()) ? store.profile_image_url : (store.image_url || store.display_image || getCategoryFallbackImage(store.category, store, index)),
+          display_image: getMerchantProfilePhotoUrl(store),
           reels: (reelsByMerchantId.get(String(store.id)) || []).filter(isMerchantVideo)
         }));
 
@@ -2831,12 +2934,10 @@
             return Boolean(imageUrl) && !isMerchantVideo(post, imageUrl);
           });
 
-          store.display_image = (store.profile_image_url && store.profile_image_url.trim() !== '') ? store.profile_image_url : (store.image_url || getCategoryFallbackImage(store.category, store, index));
+          store.display_image = getMerchantProfilePhotoUrl(store);
           store.reels = storeReels;
 
-          if (storePosts.length > 0 || storeReels.length > 0 || store.display_image) {
-            liveSupabaseStores.push(store);
-          }
+          liveSupabaseStores.push(store);
 
           storePosts.forEach(media => {
             const postImageUrl = String(media.post_image_url || media.image_url || '').trim();
@@ -2913,16 +3014,19 @@
 
       } catch (err) {
         console.error('Live Supabase data could not be loaded:', err);
-        liveSupabaseStores = [];
-        searchableSupabaseStores = [];
-        dynamicPostsList = [];
-        dedicatedReelMediaAppendCache = [];
-        dedicatedReelPostAppendCache = [];
-        renderHomeStoreResults();
-        renderDynamicAlerts([]);
-        renderPostsFeed([]);
-        renderDedicatedReels('');
-        if (!isSilent && container) container.innerHTML = `<div style="font-size:13px;color:var(--text-muted);text-align:center;padding:30px;">लाइव डेटा अभी उपलब्ध नहीं है। कनेक्शन जाँचकर फिर कोशिश करें।</div>`;
+        const hasLastKnownGoodData = liveSupabaseStores.length > 0 || searchableSupabaseStores.length > 0;
+        if (!hasLastKnownGoodData) {
+          dynamicPostsList = [];
+          dedicatedReelMediaAppendCache = [];
+          dedicatedReelPostAppendCache = [];
+          renderHomeStoreResults();
+          renderDynamicAlerts([]);
+          renderPostsFeed([]);
+          renderDedicatedReels('');
+          if (!isSilent && container) container.innerHTML = `<div role="status" style="font-size:13px;color:var(--text-muted);text-align:center;padding:30px;">लाइव डेटा अभी उपलब्ध नहीं है। कनेक्शन जाँचकर फिर कोशिश करें।</div>`;
+        } else if (!isSilent) {
+          console.warn('Refresh failed; keeping last successfully loaded shop data visible.');
+        }
       }
     }
 
@@ -3046,7 +3150,11 @@
     }
 
     function isHighDiscountMerchant(store) {
-      return false;
+      const raw = String(store?.offer_text || store?.offer_details?.discount || store?.discount_text || '').toLocaleLowerCase('hi-IN');
+      const text = raw.replace(/[०-९]/g, digit => String('०१२३४५६७८९'.indexOf(digit)));
+      const values = (text.match(/\d+(?:\.\d+)?/g) || []).map(Number).filter(Number.isFinite);
+      // Keep the existing featured-shop sorting rule as the consistent threshold.
+      return values.some(value => value >= 150) || text.includes('200') || /\bflat\b|फ्लैट/.test(text);
     }
 
     function getShopCoordinates(shop) {
@@ -3176,7 +3284,7 @@
             </div>
 
             <div class="post-body">
-              ${postOfferText ? `<div class="post-offer-caption">${escapeHtml(postOfferText)}</div>` : `<div class="post-no-offer-caption"><strong>अभी कोई ऑफर उपलब्ध नहीं है।</strong><span>दुकान की जानकारी देखें और अपनी अगली खरीदारी के लिए सही जगह चुनें।</span></div>`}
+              ${postOfferText ? `<div class="post-offer-caption">${escapeHtml(postOfferText)}</div>` : `<div class="post-no-offer-caption"><strong>इस दुकान ने फिलहाल कोई ऑफ़र साझा नहीं किया है।</strong><span>नए ऑफ़र की जानकारी यहाँ दिखाई देगी।</span></div>`}
 
               <div class="post-footer">
                 ${postOfferText ? `<button class="claim-post-cta" onclick="openMerchantPublicProfileById('${escapeReelsHtml(post.id)}')"><span>View Offer</span><span>→</span></button>` : ''}
@@ -3338,12 +3446,53 @@
     }
 
     const ALERT_EXPIRY_MS = 24 * 60 * 60 * 1000;
+    const ALERT_CREATED_AT_STORAGE_KEY = 'starshops_alert_created_at_v1';
+    let alertExpiryTimer = null;
+
+    function getAlertCreatedAt(store, now = Date.now()) {
+      const key = getAlertKey(store);
+      let records = {};
+      try {
+        const parsed = JSON.parse(localStorage.getItem(ALERT_CREATED_AT_STORAGE_KEY) || '{}');
+        if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) records = parsed;
+      } catch (_) {}
+      const storedTimestamp = Number(records[key]);
+      if (Number.isFinite(storedTimestamp) && storedTimestamp > 0) return storedTimestamp;
+
+      const candidates = [store.offer_details?.updated_at, store.offer_updated_at,
+        store.offer_details?.created_at, store.updated_at, store.created_at];
+      let createdAt = 0;
+      for (const value of candidates) {
+        if (value == null || String(value).trim() === '') continue;
+        const parsed = Date.parse(String(value));
+        if (Number.isFinite(parsed) && parsed > 0) { createdAt = parsed; break; }
+      }
+      if (!createdAt) createdAt = now;
+      records[key] = createdAt;
+      const entries = Object.entries(records);
+      if (entries.length > 1000) {
+        entries.sort((a, b) => Number(a[1] || 0) - Number(b[1] || 0));
+        records = Object.fromEntries(entries.slice(-1000));
+      }
+      try { localStorage.setItem(ALERT_CREATED_AT_STORAGE_KEY, JSON.stringify(records)); } catch (_) {}
+      return createdAt;
+    }
 
     function isAlertWithinExpiryWindow(store, now = Date.now()) {
-      const timestampValue = store.offer_details?.updated_at || store.offer_details?.created_at ||
-        store.offer_updated_at || store.updated_at || store.created_at || '';
-      const timestamp = Date.parse(timestampValue);
-      return !Number.isFinite(timestamp) || now - timestamp < ALERT_EXPIRY_MS;
+      return now - getAlertCreatedAt(store, now) < ALERT_EXPIRY_MS;
+    }
+
+    function scheduleAlertExpiry(storesArray) {
+      if (alertExpiryTimer) clearTimeout(alertExpiryTimer);
+      alertExpiryTimer = null;
+      if (!Array.isArray(storesArray) || storesArray.length === 0) return;
+      const nextExpiry = Math.min(...storesArray.map(store => getAlertCreatedAt(store) + ALERT_EXPIRY_MS));
+      if (!Number.isFinite(nextExpiry)) return;
+      const delay = Math.max(0, nextExpiry - Date.now()) + 50;
+      alertExpiryTimer = setTimeout(() => {
+        alertExpiryTimer = null;
+        renderDynamicAlerts(liveSupabaseStores);
+      }, Math.min(delay, 2147483000));
     }
 
     function markVisibleAlertsAsSeen() {
@@ -3367,8 +3516,12 @@
     function renderDynamicAlerts(storesArray) {
       const container = document.getElementById('liveAlertsContainer');
       const countBadge = document.getElementById('alertsLiveCountText');
-      storesArray = sortShopsByLocality((storesArray || []).filter(store =>
-        store.store_name && store.offer_details?.discount && isAlertWithinExpiryWindow(store) && matchesSelectedArea(store)), userCurrentLocality);
+      storesArray = sortShopsByLocality((storesArray || []).filter(store => {
+        if (!store.store_name || !matchesSelectedArea(store)) return false;
+        // Every alert type, including discount alerts, expires after the same 24-hour window.
+        return isAlertWithinExpiryWindow(store);
+      }), userCurrentLocality);
+      scheduleAlertExpiry(storesArray);
       currentVisibleAlertKeys = storesArray.map(getAlertKey);
       if (document.getElementById('view-alerts')?.classList.contains('active')) {
         markVisibleAlertsAsSeen();
@@ -3383,8 +3536,12 @@
       }
 
       container.innerHTML = storesArray.map(store => {
-        const safeOffer = store.offer_details.discount;
+        const safeOffer = String(store.offer_details?.discount || '').trim();
         const storeName = store.store_name;
+        const isHighDiscountAlert = isHighDiscountMerchant(store);
+        const alertOfferLabel = safeOffer
+          ? `${isHighDiscountAlert ? 'हाई डिस्काउंट' : 'ऑफ़र'}: ${safeOffer}`
+          : 'नई दुकान Star Shop पर लाइव';
         const address = store.address || store.location || 'लोकेशन उपलब्ध नहीं';
         const isClaimed = getDailyClaimCount(storeName) > 0;
         return `
@@ -3402,7 +3559,7 @@
               </div>
               <div class="offer-sparkle-chip">
                 <svg width="12" height="12" viewBox="0 0 24 24" fill="#C98B1B"><path d="M12 2l2.1 5.9L20 10l-5.9 2.1L12 18l-2.1-5.9L4 10l5.9-2.1L12 2z"/></svg>
-                <span>ऑफ़र: ${escapeHtml(safeOffer)}</span>
+                <span>${escapeHtml(alertOfferLabel)}</span>
               </div>
               <div class="pin-cta-strip">
                 <span class="pin-cta-left">
@@ -3498,10 +3655,18 @@
       if (!normalizedQuery) return true;
       if (['claimed', 'क्लेम'].includes(normalizedQuery)) return getDailyClaimCount(store.store_name || store.name || '') > 0;
       if (['high', 'हाई', 'verified'].includes(normalizedQuery)) return isHighDiscountMerchant(store);
+      const searchableText = normalizeMerchantSearchText([
+        store.shop_name, store.store_name, store.name, store.category,
+        store.phone, store.mobile, store.address, store.location,
+        store.locality, store.area, store.pincode, store.city, store.state,
+        store.offer_text, store.offer_details?.discount, store.offer_details?.conditions
+      ].filter(value => value !== null && value !== undefined).join(' '));
       const queryTerms = normalizedQuery.split(/\s+/).filter(Boolean);
-      const searchableText = normalizeMerchantSearchText(collectMerchantSearchValues(store).join(' '));
-      const matchingTerms = queryTerms.filter(term => searchableText.includes(term)).length;
+      const searchableWords = new Set(searchableText.split(/\s+/).filter(Boolean));
+      const matchesTerm = term => term.length <= 2 ? searchableWords.has(term) : searchableText.includes(term);
+      const matchingTerms = queryTerms.filter(matchesTerm).length;
       const requiredTerms = queryTerms.length >= 3 ? Math.max(2, Math.ceil(queryTerms.length / 2)) : queryTerms.length;
+      if (normalizedQuery.length <= 2) return queryTerms.length > 0 && matchingTerms === queryTerms.length;
       return searchableText.includes(normalizedQuery) || matchingTerms >= requiredTerms;
     }
 
@@ -3562,6 +3727,26 @@
       }
     }
 
+    let storeBottomRefreshArmed = true;
+    let storeBottomRefreshPromise = null;
+    function initBottomCatalogRefresh() {
+      let nearBottom = false;
+      window.addEventListener('scroll', event => {
+        if (!event.isTrusted || !document.getElementById('view-stores')?.classList.contains('active')) return;
+        const doc = document.documentElement;
+        const remaining = doc.scrollHeight - (window.scrollY + window.innerHeight);
+        const atBottom = remaining <= 420;
+        if (!atBottom) { nearBottom = false; storeBottomRefreshArmed = true; return; }
+        if (!nearBottom && storeBottomRefreshArmed && !storeBottomRefreshPromise) {
+          nearBottom = true;
+          storeBottomRefreshArmed = false;
+          storeBottomRefreshPromise = fetchLiveMerchantsFromSupabase(true, true)
+            .catch(error => console.warn('Bottom-of-list shop refresh failed:', error))
+            .finally(() => { storeBottomRefreshPromise = null; });
+        }
+      }, { passive: true });
+    }
+
     function initStoreCardsInfiniteScroll() {
       const sentinel = document.getElementById('storeCardsLoadMoreSentinel');
       if (!sentinel) return;
@@ -3607,7 +3792,8 @@
 
     function renderDynamicStores(storesArray, showAllSearchResults = false, appendOnly = false) {
       const container = document.getElementById('dynamicStoresContainer');
-      storesArray = sortShopsByLocality(storesArray || [], userCurrentLocality);
+      storesArray = (Array.isArray(storesArray) ? storesArray : []).filter(store => Boolean(getMerchantProfilePhotoUrl(store)));
+      storesArray = sortShopsByLocality(storesArray, userCurrentLocality);
       if (!container.dataset.merchantClickHandlersAttached) {
         container.addEventListener('click', (event) => {
           const actionElement = event.target.closest('[data-card-action]');
@@ -3663,11 +3849,12 @@
           const parts = store.location.split(',');
           sLat = parts[0].trim(); sLon = parts[1].trim();
         }
-        let inRange = true;
+        // Keep every registered shop visible in the Home listing. Distance is
+        // informational/sort-only; it must not hide newly registered merchants.
+        const inRange = true;
         if (homeLat !== null && homeLon !== null && sLat && sLon && !isNaN(parseFloat(sLat))) {
           const distMeters = calculateDistanceMeters(homeLat, homeLon, parseFloat(sLat), parseFloat(sLon));
           shortDistBadge = `${(distMeters / 1000).toFixed(1)} km`;
-          if (distMeters > 6000) inRange = false;
         }
 
         const statusClasses = (isHighDiscountStore ? " high-discount-card" : "") + (claimCount === 1 ? " claimed-card" : claimCount >= 2 ? " reclaimed-card" : "");
@@ -4097,13 +4284,13 @@
         if (legacyStoreError) console.error('Legacy merchant fetch error:', legacyStoreError);
         store = legacyStore || null;
       }
-      if (!store) return;
+      if (!store || !getMerchantProfilePhotoUrl(store)) return;
 
       const storeName = store.shop_name || store.store_name || '';
       const storeCategory = store.category || '';
       const storeAddress = store.address || store.location || '';
       const storePhone = store.phone || store.mobile || 'उपलब्ध नहीं';
-      const mainThumbnailUrl = (store.profile_image_url || store.image_url || store.display_image || getCategoryFallbackImage(store.category, store));
+      const mainThumbnailUrl = getMerchantProfilePhotoUrl(store);
       const safeOffer = store.offer_text || store.offer_details?.discount || '';
       const safeDesc = store.description || store.offer_details?.conditions || '';
       const isStoreOpen = !['closed', 'false'].includes(String(store.status || '').toLowerCase());
@@ -5522,17 +5709,30 @@
       const token = extractCounterQrToken(rawValue);
       if (!token) { openSuccessModal('अमान्य QR', 'इस QR में qr_token नहीं मिला।'); return; }
       const status = document.getElementById('qrScanStatus');
-      document.getElementById('qrScannerBox').classList.add('is-open');
-      status.textContent = 'दुकान का QR सत्यापित हो रहा है…';
+      const scannerBox = document.getElementById('qrScannerBox');
+      if (scannerBox) scannerBox.classList.add('is-open');
+      if (status) status.textContent = 'दुकान का QR सत्यापित हो रहा है…';
       try {
-        const { data: merchant, error } = await supabaseClient
-          .from('merchants').select('id, shop_name, qr_token').eq('qr_token', token).maybeSingle();
-        if (error) throw error;
-        if (!merchant) throw new Error('यह QR किसी सत्यापित दुकान से मेल नहीं खाता।');
-        if (String(merchant.id) !== String(activeCardId)) throw new Error('यह QR दूसरी दुकान का है। कृपया इस दुकान का काउंटर QR स्कैन करें।');
-        await submitVerifiedClaim('qr');
+        // qr_claim_pin is the QR registry; merchants.qr_token remains a supported legacy source.
+        const { data: qrRow, error: qrError } = await supabaseClient
+          .from('qr_claim_pin').select('merchant_id, shop_name, qr_token, qr_link, status')
+          .eq('qr_token', token).maybeSingle();
+        if (qrError) throw qrError;
+        let merchantId = qrRow?.merchant_id || null;
+        let qrLink = qrRow?.qr_link || '';
+        let merchant = null;
+        if (!merchantId) {
+          const result = await supabaseClient.from('merchants')
+            .select('id, shop_name, qr_token').eq('qr_token', token).maybeSingle();
+          if (result.error) throw result.error;
+          merchant = result.data;
+          merchantId = merchant?.id || null;
+        }
+        if (!merchantId) throw new Error('यह QR किसी सत्यापित दुकान से मेल नहीं खाता।');
+        if (String(merchantId) !== String(activeCardId)) throw new Error('यह QR दूसरी दुकान का है। कृपया इस दुकान का काउंटर QR स्कैन करें।');
+        await submitVerifiedClaim('qr', { qrToken: token, qrLink });
       } catch (err) {
-        document.getElementById('qrScannerBox').classList.remove('is-open');
+        if (scannerBox) scannerBox.classList.remove('is-open');
         openSuccessModal('QR सत्यापन विफल', err?.message || 'QR सत्यापित नहीं हो सका।');
       }
     }
@@ -5540,16 +5740,44 @@
     async function verifyDiscountClaim() {
       const pin = document.getElementById('merchantSecretPinInput').value.trim();
       if (!/^\d{4}$/.test(pin)) { openSuccessModal("त्रुटि", "कृपया सही 4-अंकों का पिन दर्ज करें।"); return; }
-      document.getElementById('verifyPinBtn').innerText = "जाँच हो रही है...";
-      await submitVerifiedClaim('pin');
+      const verifyButton = document.getElementById('verifyPinBtn');
+      if (verifyButton) { verifyButton.disabled = true; verifyButton.innerText = "जाँच हो रही है..."; }
+      try {
+        // Check the merchant's configured backup PIN first, then the per-QR registry.
+        const merchantResult = await supabaseClient.from('merchants')
+          .select('id, shop_name, claim_pin').eq('id', activeCardId).eq('claim_pin', pin).maybeSingle();
+        if (merchantResult.error) throw merchantResult.error;
+        let matched = Boolean(merchantResult.data);
+        if (!matched) {
+          const qrResult = await supabaseClient.from('qr_claim_pin')
+            .select('id, merchant_id, shop_name, qr_token, qr_link, claim_pin, status')
+            .eq('merchant_id', activeCardId).eq('claim_pin', pin).maybeSingle();
+          if (qrResult.error) throw qrResult.error;
+          if (qrResult.data) {
+            const state = String(qrResult.data.status || '').trim().toLowerCase();
+            if (state && !['active', 'available', 'unused', 'ready', 'valid'].includes(state)) {
+              throw new Error('यह QR PIN सक्रिय नहीं है।');
+            }
+            matched = true;
+          }
+        }
+        if (!matched) throw new Error('इस दुकान के लिए QR PIN गलत है।');
+        await submitVerifiedClaim('pin', { claimPin: pin });
+      } catch (err) {
+        openSuccessModal('PIN सत्यापन विफल', err?.message || 'PIN सत्यापित नहीं हो सका।');
+      } finally {
+        if (verifyButton) { verifyButton.disabled = false; verifyButton.innerText = 'जाँचें और क्लेम करें'; }
+      }
     }
 
-    async function submitVerifiedClaim(method) {
+    async function submitVerifiedClaim(method, verification = {}) {
       try {
-        const { error: claimErr } = await supabaseClient.from('claims').insert([{
-          merchant_id: activeCardId,
-          method: method
-        }]);
+        if (!activeCardId) throw new Error('क्लेम के लिए पहले दुकान चुनें।');
+        const claimRecord = { merchant_id: activeCardId, method };
+        if (verification.qrToken) claimRecord.qr_token = verification.qrToken;
+        if (verification.qrLink) claimRecord.qr_link = verification.qrLink;
+        if (verification.claimPin) claimRecord.claim_pin = verification.claimPin;
+        const { error: claimErr } = await supabaseClient.from('claims').insert([claimRecord]);
         if (claimErr) throw new Error(claimErr.message);
 
         closePinModal();
